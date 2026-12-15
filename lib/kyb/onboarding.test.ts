@@ -49,7 +49,7 @@ saveDebtReport.mockImplementation(async () => {
       status: 'analyzed' as const,
       analysis: {
         read: true,
-        issuedAt: '2026-11-01',
+        issuedAt: new Date(Date.now() - 5 * 86_400_000).toISOString().slice(0, 10),
         rut: '76.543.210-3',
         debtor: 'CATEDRAL PROPIEDADES SPA',
         totalDebtClp: 1_200_000,
@@ -121,7 +121,7 @@ const deps = {
   // y la lectura del PDF tienen sus propios tests.
   debtReport: {
     read: true,
-    issuedAt: '2026-11-01',
+    issuedAt: new Date(Date.now() - 5 * 86_400_000).toISOString().slice(0, 10),
     rut: '76.543.210-3',
     debtor: 'CATEDRAL PROPIEDADES SPA',
     totalDebtClp: 0,

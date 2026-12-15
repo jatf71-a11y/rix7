@@ -1,5 +1,4 @@
 import { Property, PropertyType } from '@/lib/types/property';
-import { ALL_PROPERTIES } from './propertyCatalog';
 import { normalizeForSearch } from '@/lib/utils/text';
 
 /**
@@ -203,7 +202,7 @@ export function countByCategory(properties: Property[]): Record<string, number> 
  */
 export function countOperations(
   params: PropertyFilterParams,
-  properties: Property[] = ALL_PROPERTIES
+  properties: Property[]
 ): { for_sale: number; for_rent: number } {
   const partnerId = params.partnerId ?? null;
   let for_sale = 0;

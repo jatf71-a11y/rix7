@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { recordShareView } from '@/lib/data/shareViewsStore';
-import { getCatalogPropertyById } from '@/lib/data/propertyCatalog';
 import { clientIpFrom, createRateLimiter } from '@/lib/utils/rateLimit';
 import { shareViewSchema } from '@/lib/api/schemas';
 import { validateInput } from '@/lib/api/validate';
@@ -49,12 +48,13 @@ const MAX_PARTNER_ID_LENGTH = 120;
  * absurdo, se cae al catálogo y, si tampoco está, la apertura queda sin
  * atribuir (se cuenta, pero bajo «sin corredora»), que es mejor que perderla.
  */
-function resolvePartnerId(propertyId: string, claimed: unknown): string | null {
+async function resolvePartnerId(propertyId: string, claimed: unknown): Promise<string | null> {
   if (typeof claimed === 'string') {
     const value = claimed.trim();
     if (value && value.length <= MAX_PARTNER_ID_LENGTH) return value;
   }
 
+  const { getCatalogPropertyById } = await import('@/lib/data/propertyCatalog');
   return getCatalogPropertyById(propertyId)?.partner_id ?? null;
 }
 
@@ -81,7 +81,7 @@ export async function POST(request: NextRequest) {
   const payload = validation.data;
   const propertyId = payload.propertyId;
 
-  const partnerId = resolvePartnerId(propertyId, payload.partnerId);
+  const partnerId = await resolvePartnerId(propertyId, payload.partnerId);
   const result = await recordShareView(propertyId, partnerId);
 
   if (!result.ok) {

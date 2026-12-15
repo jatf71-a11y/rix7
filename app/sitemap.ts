@@ -2,7 +2,6 @@ import type { MetadataRoute } from 'next';
 import { createClient } from '@supabase/supabase-js';
 import { SITE_URL } from '@/lib/site';
 import { isSupabaseConfigured } from '@/lib/supabase/config';
-import { ALL_PROPERTIES } from '@/lib/data/propertyCatalog';
 import { mergePropertyRows, type SitemapPropertyRow } from '@/lib/data/propertyRows';
 import { listPartners } from '@/lib/data/partners-store';
 
@@ -22,6 +21,7 @@ export const revalidate = 3600; // regenerar cada hora
  * aparecían dos veces, cada una con su URL.
  */
 async function getPropertyRows(): Promise<SitemapPropertyRow[]> {
+  const { ALL_PROPERTIES } = await import('@/lib/data/propertyCatalog');
   const catalogRows: SitemapPropertyRow[] = ALL_PROPERTIES.map((p) => ({
     id: p.id,
     created_at: p.created_at ?? null,

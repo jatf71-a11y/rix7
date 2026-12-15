@@ -16,7 +16,7 @@ import {
 
 const analysis = (overrides: Partial<DebtReportAnalysis> = {}): DebtReportAnalysis => ({
   read: true,
-  issuedAt: '2026-11-01',
+  issuedAt: new Date(Date.now() - 5 * 86_400_000).toISOString().slice(0, 10),
   rut: '12.345.678-5',
   debtor: 'ANA PÉREZ SOTO',
   totalDebtClp: 1_000_000,

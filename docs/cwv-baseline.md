@@ -61,7 +61,7 @@ shifts que quedan por debajo de 0,006 (placeholder de la Navbar y el ancho del
 botón «Mi Ubicación»). Medido con `npm run build && npm run start` + 3 corridas de
 `npm run vitals`. Objetivo **CLS < 0,1**: cumplido.
 
-### 2. LCP de la home en desktop: 2,0–2,7 s y con inicio de descarga a 1.706 ms 🔴
+### 2. LCP de la home en desktop: 2,0–2,7 s y con inicio de descarga a 1.706 ms 🟢 **resuelto**
 
 La imagen del LCP (portada del carrusel destacado, con `priority` bien puesto)
 **no comienza a bajar hasta 1.706 ms** porque existe hasta que React hidrata y
@@ -71,6 +71,14 @@ chico (18 KB, 227 ms): el problema es la **cola**, no el peso.
 **Arreglo (~1 día):** server-render del carrusel destacado con las propiedades
 resueltas en el servidor (mismo patrón que ya se aplicó en `/empresas/[slug]`,
 2.1) + `<link rel="preload" as="image">` del primer hero. Objetivo: **LCP < 1,5 s**.
+
+**Hecho (2026-12-15).** `app/page.tsx` pinta en el servidor el carrusel destacado
+y los contadores (RPC en paralelo, con el catálogo del build como respaldo) y
+`HomeClient` recibe esos datos en el primer render. En la build desplegada del
+2026-12-15 (`fc408869`) la medición contra `https://rix7.cl` dio, mediana de 3
+corridas: móvil LCP 804 ms / CLS 0 / INP 32 ms / TTFB 325 ms; escritorio LCP
+792 ms / CLS 0,0012 / INP 56 ms / TTFB 288 ms. La corrida móvil 1 marcó un pico
+frío de 8.232 ms; las corridas 2 y 3 dieron 804 y 568 ms.
 
 ### 3. `maplibre-gl-shared.mjs` (481 KB) se descarga en la home 🟢 **resuelto**
 
@@ -105,7 +113,7 @@ con `width`/`height` fijos y `loading="lazy"`; son iconos, no contenido).
 `lib/data/partners.ts`) y `PartnerLogo` les pone `width={96}`, `height={96}`,
 `loading="lazy"` y `decoding="async"`: reservan su caja y no arrastran la carga.
 
-### 5. FCP≈LCP y TTFB ~700 ms en la home 🟡
+### 5. FCP≈LCP y TTFB ~700 ms en la home 🟢 **resuelto**
 
 En mobile, primer contenido pintado recién a 1.030 ms y TTFB de 715 ms: el HTML
 del servidor no trae nada útil, así que ni FCP ni LCP pueden arrancar antes. Es la
@@ -113,6 +121,12 @@ misma raíz de los problemas 1 y 2 — se arregla con el mismo trabajo (server-r
 parcial de la home), no con un esfuerzo separado.
 
 **Arreglo:** incluido en el punto 2. Objetivo: **FCP < 900 ms** en mobile.
+
+**Hecho (2026-12-15).** FCP móvil 804 ms en la medición del punto 2. Además,
+la portada deja de leer `searchParams` y pasa a ISR con `revalidate = 300`; la
+operación de `?operation=rent` se sincroniza en el cliente. El primer pedido del
+catálogo en el navegador aplaza al ocio y usa `fields=map`: una consulta de
+hasta 2.000 filas baja de 1.535.092 a 592.558 bytes sin comprimir (~61 % menos).
 
 ## Qué NO es problema (medido, no asumido)
 

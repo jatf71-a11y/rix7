@@ -47,7 +47,7 @@ function solicitud(
 function cleanReport(rut: string = BASE.payload.rut as string) {
   return {
     read: true,
-    issuedAt: '2026-11-01',
+    issuedAt: new Date(Date.now() - 5 * 86_400_000).toISOString().slice(0, 10),
     rut,
     debtor: 'CATEDRAL PROPIEDADES SPA',
     totalDebtClp: 0,
@@ -216,7 +216,7 @@ describe('evaluateSolicitud', () => {
     const result = evaluateSolicitud(base, {
       debtReport: {
         read: true,
-        issuedAt: '2026-11-01',
+        issuedAt: new Date(Date.now() - 5 * 86_400_000).toISOString().slice(0, 10),
         rut: base.payload.rut as string,
         debtor: String(base.payload.legalName ?? 'CATEDRAL PROPIEDADES SPA'),
         totalDebtClp: 5_000_000,
@@ -246,7 +246,7 @@ describe('evaluateSolicitud', () => {
       {
         debtReport: {
           read: true,
-          issuedAt: '2026-11-01',
+          issuedAt: new Date(Date.now() - 5 * 86_400_000).toISOString().slice(0, 10),
           rut: '12.345.678-5',
           debtor: 'OTRA EMPRESA SPA',
           totalDebtClp: 0,

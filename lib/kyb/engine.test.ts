@@ -145,7 +145,7 @@ describe('evaluateKyb', () => {
         reputation: reputationAdapter(),
         debtReport: {
           read: true,
-          issuedAt: '2026-11-01',
+          issuedAt: new Date(Date.now() - 5 * 86_400_000).toISOString().slice(0, 10),
           rut: empresa.rut,
           debtor: empresa.legalName,
           totalDebtClp: 12_000_000,
@@ -176,7 +176,7 @@ describe('evaluateKyb', () => {
         reputation: reputationAdapter(),
         debtReport: {
           read: true,
-          issuedAt: '2026-11-01',
+          issuedAt: new Date(Date.now() - 5 * 86_400_000).toISOString().slice(0, 10),
           rut: '12.345.678-5',
           debtor: 'OTRA EMPRESA SPA',
           totalDebtClp: 0,

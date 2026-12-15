@@ -1,5 +1,4 @@
 import { Property } from '@/lib/types/property';
-import { getCatalogPropertyById } from '@/lib/data/propertyCatalog';
 import { isSupabaseConfigured } from '@/lib/supabase/config';
 
 export type PropertyDetailSource = 'supabase' | 'national_catalog';
@@ -47,6 +46,7 @@ export async function getPropertyById(id: string): Promise<PropertyDetailResult 
   }
 
   // ═══ Fallback: catálogo nacional en memoria ═══
+  const { getCatalogPropertyById } = await import('@/lib/data/propertyCatalog');
   const local = getCatalogPropertyById(id);
   if (local) {
     return { property: local, source: 'national_catalog' };

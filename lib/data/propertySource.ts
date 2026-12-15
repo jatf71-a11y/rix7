@@ -1,5 +1,4 @@
 import type { Property } from '@/lib/types/property';
-import { ALL_PROPERTIES } from './propertyCatalog';
 import { isSupabaseConfigured } from '@/lib/supabase/config';
 
 /**
@@ -42,5 +41,6 @@ export async function listCandidateProperties(): Promise<CandidateProperties> {
     }
   }
 
+  const { ALL_PROPERTIES } = await import('./propertyCatalog');
   return { properties: ALL_PROPERTIES, source: 'catalog' };
 }

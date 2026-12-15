@@ -2,7 +2,6 @@ import type { Metadata } from 'next';
 
 import type { Property, PropertyType } from '@/lib/types/property';
 import { normalizeProperties } from '@/lib/data/propertyNormalize';
-import { ALL_PROPERTIES } from '@/lib/data/propertyCatalog';
 import {
   countByCategory,
   countOperations,
@@ -25,10 +24,12 @@ import HomeClient from './HomeClient';
  * fetch del cliente. El catálogo completo (hasta 2000 filas) lo pide el cliente
  * cuando el navegador queda libre.
  *
- * Leer `searchParams` vuelve la ruta dinámica: el servidor no puede responder
- * `?operation=rent` desde una página estática. El coste es la caché estática
- * de `/`; a cambio el HTML trae el hero con el contenido correcto.
+ * La ruta es estática (ISR cada 5 min) para servirse desde caché: no lee
+ * `searchParams`. `?operation=rent` se aplica en el cliente al hidratar, con
+ * el hero de venta que ya quedó en el HTML.
  */
+export const revalidate = 300;
+
 export const metadata: Metadata = {
   title: 'Rix7 | Propiedades en venta y arriendo en todo Chile',
   description:
@@ -104,22 +105,19 @@ async function fetchInitialCarousel(operation: Operation): Promise<InitialCarous
       newPropertiesCount: proyectos?.total ?? 0,
     };
   }
+  const { ALL_PROPERTIES } = await import('@/lib/data/propertyCatalog');
   const base = filterProperties(ALL_PROPERTIES, { operation, propertyType: 'all' });
   const currentYear = new Date().getFullYear();
   return {
     featured: base.slice(0, 6),
-    operationCounts: countOperations({}),
+    operationCounts: countOperations({}, ALL_PROPERTIES),
     categoryCounts: { ...DEFAULT_CATEGORY_COUNTS, ...countByCategory(base) },
     newPropertiesCount: base.filter((p) => p.year_built != null && p.year_built > currentYear).length,
   };
 }
 
-export default async function HomePage({
-  searchParams,
-}: {
-  searchParams: { operation?: string };
-}) {
-  const initialOperation: Operation = searchParams.operation === 'rent' ? 'for_rent' : 'for_sale';
+export default async function HomePage() {
+  const initialOperation: Operation = 'for_sale';
   const { featured, operationCounts, categoryCounts, newPropertiesCount } =
     await fetchInitialCarousel(initialOperation);
 

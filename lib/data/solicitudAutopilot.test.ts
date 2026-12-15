@@ -44,7 +44,7 @@ vi.mock('@/lib/email/sendEmail', () => ({ sendEmail }));
 const { cleanReport } = vi.hoisted(() => ({
   cleanReport: {
     read: true,
-    issuedAt: '2026-11-01',
+    issuedAt: new Date(Date.now() - 5 * 86_400_000).toISOString().slice(0, 10),
     rut: '76123456-0',
     debtor: 'CATEDRAL PROPIEDADES SPA',
     totalDebtClp: 0,

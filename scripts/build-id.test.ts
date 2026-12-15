@@ -308,7 +308,7 @@ describe('readTreeBuildId', () => {
     // comparación con producción sería una lotería.
     expect(otro.id).toBe(uno.id);
     expect(otro.files).toBeGreaterThan(50);
-  });
+  }, 60_000); // dos lecturas completas del repo: en Windows superan los 15 s por defecto
 });
 
 describe('compareBuilds', () => {

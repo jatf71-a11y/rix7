@@ -1,4 +1,3 @@
-import { getCatalogPropertyById } from './propertyCatalog';
 import { SITE_URL } from '@/lib/site';
 import type { Property } from '@/lib/types/property';
 
@@ -15,6 +14,7 @@ import type { Property } from '@/lib/types/property';
  * que haya, no quedarse sin nada porque el catálogo no traía la propiedad.
  */
 export async function fetchPropertyById(id: string): Promise<Property | null> {
+  const { getCatalogPropertyById } = await import('./propertyCatalog');
   const local = getCatalogPropertyById(id);
   if (local) return local;
 

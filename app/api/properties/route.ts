@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import type { Property } from '@/lib/types/property';
-import { ALL_PROPERTIES } from '@/lib/data/propertyCatalog';
 import { normalizeForSearch } from '@/lib/utils/text';
 import { normalizeProperties } from '@/lib/data/propertyNormalize';
 import {
@@ -263,7 +262,7 @@ export async function GET(request: NextRequest) {
 }
 
 /** Rama del catálogo del build: mismas reglas, sin base de datos. */
-function fromCatalog(
+async function fromCatalog(
   baseParams: BaseFilterParams,
   filters: {
     operation: string;
@@ -276,10 +275,11 @@ function fromCatalog(
   }
 ) {
   const { operation, propertyType, newPropertyType, partnerId, page, limit, mapOnly } = filters;
+  const { ALL_PROPERTIES } = await import('@/lib/data/propertyCatalog');
 
   const base = filterProperties(ALL_PROPERTIES, { ...baseParams, operation, partnerId });
   const categoryCounts = countByCategory(base);
-  const operationCounts = countOperations({ ...baseParams, partnerId });
+  const operationCounts = countOperations({ ...baseParams, partnerId }, ALL_PROPERTIES);
 
   const { region: _region, commune: _commune, ...withoutLocationLocal } = baseParams;
   const unlocatedLocal = filterProperties(ALL_PROPERTIES, {

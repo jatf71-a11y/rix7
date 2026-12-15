@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { Property, PropertyFilterState, PropertyType } from '@/lib/types/property';
 import { PropertyMap } from '@/components/map/PropertyMap';
 import { PropertyFilters } from '@/components/properties/PropertyFilters';
@@ -53,8 +54,19 @@ function FeaturedSkeleton() {
   );
 }
 
+// Sincroniza `?operation=rent` de la URL con los filtros. Va en su propio
+// Suspense para que la página siga siendo estática y el hero salga en el HTML.
+function OperationParamSync({ onOperation }: { onOperation: (op: 'for_sale' | 'for_rent') => void }) {
+  const searchParams = useSearchParams();
+  const operation = searchParams.get('operation') === 'rent' ? 'for_rent' : 'for_sale';
+  useEffect(() => {
+    onOperation(operation);
+  }, [operation, onOperation]);
+  return null;
+}
+
 interface HomeClientProps {
-  /** Operación resuelta en el servidor (`?operation=rent` → `for_rent`). */
+  /** Operación del HTML servido (venta); la URL se sincroniza en el cliente. */
   initialOperation: 'for_sale' | 'for_rent';
   /** Primeras 6 tarjetas del carrusel, ya resueltas en el servidor. */
   initialFeatured: Property[];
@@ -73,8 +85,6 @@ export default function HomeClient({
   initialCategoryCounts,
   initialNewPropertiesCount,
 }: HomeClientProps) {
-  // Sin `<Suspense>` con `useSearchParams`: la operación inicial la resuelve el
-  // servidor, así que el HTML ya trae el contenido real y no un fallback.
   // Reconocimiento del usuario que vuelve: el mismo que ve en el Navbar.
   const { registration, isChecking } = useRegistration();
 
@@ -97,6 +107,10 @@ export default function HomeClient({
   // El pedido inicial trae solo los campos del mapa (`fields=map`). La fila
   // completa (imágenes, features…) se pide cuando la grilla la necesita.
   const [hasFullProperties, setHasFullProperties] = useState(false);
+
+  const syncOperationFromUrl = useCallback((operation: 'for_sale' | 'for_rent') => {
+    setFilters((prev) => (prev.operationType === operation ? prev : { ...prev, operationType: operation }));
+  }, []);
 
   // Filtros UI
   const [filters, setFilters] = useState<PropertyFilterState>({
@@ -596,6 +610,9 @@ export default function HomeClient({
 
   return (
     <div className="flex flex-col h-[calc(100vh-64px)] overflow-hidden">
+      <Suspense fallback={null}>
+        <OperationParamSync onOperation={syncOperationFromUrl} />
+      </Suspense>
       {/* Barra Superior de Filtros */}
       <PropertyFilters
         filters={filters}
