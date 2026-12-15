@@ -19,6 +19,7 @@ const rpc = vi.hoisted(() => vi.fn());
 
 vi.mock('@/lib/supabase/server', () => ({
   createClient: () => ({ rpc }),
+  createPublicClient: () => ({ rpc }),
 }));
 
 /** Fila con la forma que devuelve el RPC (NUMERIC como string, tipos de la base). */
@@ -338,6 +339,30 @@ describe('GET /api/properties · camino rápido (RPC paginado)', () => {
       p_page: 2,
       p_limit: 24,
     });
+  });
+
+  it('fields=map devuelve solo los campos de los pines', async () => {
+    rpc.mockImplementation(async (name: string) =>
+      name === 'search_properties_catalog'
+        ? { data: fastPayload(), error: null }
+        : { data: [], error: null }
+    );
+
+    const res = await get('operation=for_sale&propertyType=all&limit=24&fields=map');
+    const body = await res.json();
+
+    expect(body.source).toBe('supabase');
+    const pin = body.data[0];
+    expect(pin.id).toBe('fast-1');
+    expect(pin.lat).toBeTypeOf('number');
+    expect(pin.lng).toBeTypeOf('number');
+    expect(pin.price).toBeTypeOf('number');
+    expect(pin).toHaveProperty('title');
+    expect(pin).toHaveProperty('status');
+    expect(pin).toHaveProperty('property_type');
+    expect(pin).not.toHaveProperty('images');
+    expect(pin).not.toHaveProperty('features');
+    expect(pin).not.toHaveProperty('description');
   });
 
   it('si la función no está aplicada, cae al camino anterior', async () => {

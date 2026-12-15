@@ -10,7 +10,17 @@ import { MapPin, Bed, Bath, Maximize2, ChevronRight } from 'lucide-react';
 
 interface FeaturedCarouselProps {
   properties: Property[];
+  /**
+   * Las 6 tarjetas ya vienen elegidas y ordenadas por el servidor: se respeta
+   * ese orden y no se baraja. Así el HTML del servidor y el primer render del
+   * cliente muestran la misma tarjeta (con barajar, el cliente cambiaría el
+   * hero al hidratar).
+   */
+  preserveOrder?: boolean;
 }
+
+// Ventana para marcar una propiedad como "nueva".
+const NEW_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 // Fisher-Yates shuffle
 function shuffleArray<T>(arr: T[]): T[] {
@@ -22,25 +32,24 @@ function shuffleArray<T>(arr: T[]): T[] {
   return shuffled;
 }
 
-export function FeaturedCarousel({ properties }: FeaturedCarouselProps) {
+export function FeaturedCarousel({ properties, preserveOrder = false }: FeaturedCarouselProps) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [progress, setProgress] = useState(0);
   const { format } = useCurrency();
 
-  // Sin gate de "mounted": este carrusel solo se monta en el cliente y después
-  // de que llegan las propiedades (nunca se renderiza en el servidor), así que
-  // no hay riesgo de desajuste de hidratación. El gate hacía que el primer
-  // render devolviera null, el bloque se colapsaba y al pintarse la tarjeta
-  // empujaba hacia abajo el carrusel de socios (CLS +0,03).
+  // Sin gate de "mounted": con `preserveOrder` el servidor y el cliente pintan
+  // la misma tarjeta, así que no hay desajuste de hidratación. El gate hacía
+  // que el primer render devolviera null, el bloque se colapsaba y al pintarse
+  // la tarjeta empujaba hacia abajo el carrusel de socios (CLS +0,03).
   const featured = useMemo(() => {
     if (properties.length === 0) return [];
+    if (preserveOrder) return properties;
     const now = Date.now();
-    const weekMs = 7 * 24 * 60 * 60 * 1000;
-    const newProps = properties.filter((p) => p.created_at && (now - new Date(p.created_at).getTime()) < weekMs);
-    const others = properties.filter((p) => !p.created_at || (now - new Date(p.created_at).getTime()) >= weekMs);
+    const newProps = properties.filter((p) => p.created_at && (now - new Date(p.created_at).getTime()) < NEW_WINDOW_MS);
+    const others = properties.filter((p) => !p.created_at || (now - new Date(p.created_at).getTime()) >= NEW_WINDOW_MS);
     const pool = [...shuffleArray(newProps), ...shuffleArray(others)];
     return pool.slice(0, 6);
-  }, [properties]);
+  }, [properties, preserveOrder]);
 
   // Auto-advance con progreso
   useEffect(() => {
@@ -71,7 +80,7 @@ export function FeaturedCarousel({ properties }: FeaturedCarouselProps) {
 
   const current = featured[currentIndex];
   const isRent = current.status === 'for_rent';
-  const isNew = current.created_at ? (Date.now() - new Date(current.created_at).getTime()) < 7 * 24 * 60 * 60 * 1000 : false;
+  const isNew = current.created_at ? (Date.now() - new Date(current.created_at).getTime()) < NEW_WINDOW_MS : false;
 
   return (
     <div className="mb-5">

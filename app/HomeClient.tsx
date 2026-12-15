@@ -1,7 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo, Suspense, useRef } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Property, PropertyFilterState, PropertyType } from '@/lib/types/property';
 import { PropertyMap } from '@/components/map/PropertyMap';
 import { PropertyFilters } from '@/components/properties/PropertyFilters';
@@ -13,6 +12,7 @@ import { PoiSearchInput, SelectedPoiLocation } from '@/components/properties/Poi
 import { findNearestChileLocation } from '@/lib/data/chileLocations';
 import { useRegistration } from '@/components/auth/RegistrationProvider';
 import { firstNameOf } from '@/lib/utils/registration';
+import { DEFAULT_CATEGORY_COUNTS } from '@/lib/utils/propertyCounts';
 import { Map, List, Loader2 } from 'lucide-react';
 
 // ═══ HAVERSINE: Distancia en km entre dos coordenadas ═══
@@ -27,12 +27,6 @@ function haversineDistance(lat1: number, lng1: number, lat2: number, lng2: numbe
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   return R * c;
 }
-
-// ═══ Default category counts ═══
-const DEFAULT_COUNTS: Record<PropertyType, number> = {
-  all: 0, apartment: 0, house: 0, premium: 0, parcel: 0,
-  office: 0, land: 0, parking: 0, local: 0, warehouse: 0,
-};
 
 // Esqueleto del bloque destacado: replica el alto exacto del carrusel
 // (título + tarjeta 21/9 + barra de progreso). Antes, mientras cargaba el
@@ -59,24 +53,50 @@ function FeaturedSkeleton() {
   );
 }
 
-function HomePageContent() {
-  const searchParams = useSearchParams();
+interface HomeClientProps {
+  /** Operación resuelta en el servidor (`?operation=rent` → `for_rent`). */
+  initialOperation: 'for_sale' | 'for_rent';
+  /** Primeras 6 tarjetas del carrusel, ya resueltas en el servidor. */
+  initialFeatured: Property[];
+  /** Contadores de operación del estado inicial, para que la barra no cambie de ancho. */
+  initialOperationCounts: { for_sale: number; for_rent: number };
+  /** Contadores por categoría del estado inicial. */
+  initialCategoryCounts: Record<PropertyType, number>;
+  /** Contador del botón «Nuevas» del estado inicial. */
+  initialNewPropertiesCount: number;
+}
+
+export default function HomeClient({
+  initialOperation,
+  initialFeatured,
+  initialOperationCounts,
+  initialCategoryCounts,
+  initialNewPropertiesCount,
+}: HomeClientProps) {
+  // Sin `<Suspense>` con `useSearchParams`: la operación inicial la resuelve el
+  // servidor, así que el HTML ya trae el contenido real y no un fallback.
   // Reconocimiento del usuario que vuelve: el mismo que ve en el Navbar.
   const { registration, isChecking } = useRegistration();
-  const initialOperation = searchParams.get('operation') === 'rent' ? 'for_rent' : 'for_sale';
 
   // ═══════════════════════════════════════════════════════════════════════════
   // ESTADO GLOBAL
   // ═══════════════════════════════════════════════════════════════════════════
   const [serverProperties, setServerProperties] = useState<Property[]>([]);
-  const [serverCategoryCounts, setServerCategoryCounts] = useState<Record<PropertyType, number>>(DEFAULT_COUNTS);
-  const [serverOperationCounts, setServerOperationCounts] = useState({ for_sale: 0, for_rent: 0 });
+  // Arrancan con lo que pintó el servidor: el fetch inicial trae los mismos
+  // valores y la barra de filtros no cambia de ancho al hidratar.
+  const [serverCategoryCounts, setServerCategoryCounts] = useState<Record<PropertyType, number>>(initialCategoryCounts ?? DEFAULT_CATEGORY_COUNTS);
+  const [serverOperationCounts, setServerOperationCounts] = useState(initialOperationCounts ?? { for_sale: 0, for_rent: 0 });
   // Conteo por comuna calculado en el servidor SIN el filtro de ubicación:
   // así el dropdown del selector muestra el stock real de cada comuna aunque
   // ya haya una elegida (si se calculara sobre `serverProperties`, que ya
   // viene filtrado por la comuna elegida, todas las demás quedarian en 0).
   const [serverCommuneCounts, setServerCommuneCounts] = useState<Record<string, number>>({});
-  const [isLoading, setIsLoading] = useState(true);
+  // El servidor ya pintó el carrusel: solo hay carga si no trajo nada.
+  const [isLoading, setIsLoading] = useState(initialFeatured.length === 0);
+  const [hasLoadedProperties, setHasLoadedProperties] = useState(false);
+  // El pedido inicial trae solo los campos del mapa (`fields=map`). La fila
+  // completa (imágenes, features…) se pide cuando la grilla la necesita.
+  const [hasFullProperties, setHasFullProperties] = useState(false);
 
   // Filtros UI
   const [filters, setFilters] = useState<PropertyFilterState>({
@@ -120,6 +140,8 @@ function HomePageContent() {
   const [hoveredPropertyId, setHoveredPropertyId] = useState<string | null>(null);
   const [selectedPropertyId, setSelectedPropertyId] = useState<string | null>(null);
   const [mobileView, setMobileView] = useState<'list' | 'map'>('map');
+  // Señal para montar el mapa cuando una acción de la página lo necesita.
+  const [mapActivation, setMapActivation] = useState(0);
 
   // Al montar, detectar la ciudad del usuario mediante /api/geo (headers Vercel / IP)
   // y afinar con GPS de navegador si está disponible.
@@ -197,12 +219,16 @@ function HomePageContent() {
   // FETCH: Server-side filtering con debounce
   // ═══════════════════════════════════════════════════════════════════════════
   const abortRef = useRef<AbortController | null>(null);
+  // Hay un pedido en curso: `handleMapActivate` lo mira para no repetir el
+  // mismo pedido cuando el mapa se activa mientras la respuesta viaja.
+  const fetchingRef = useRef(false);
 
-  const fetchProperties = useCallback((filterState: PropertyFilterState, region: string | null, commune: string | null) => {
+  const fetchProperties = useCallback((filterState: PropertyFilterState, region: string | null, commune: string | null, fields?: 'map') => {
     // Cancelar request anterior
     if (abortRef.current) abortRef.current.abort();
     const controller = new AbortController();
     abortRef.current = controller;
+    fetchingRef.current = true;
 
     const params = new URLSearchParams();
     params.set('operation', filterState.operationType);
@@ -218,6 +244,7 @@ function HomePageContent() {
     if (filterState.newPropertyType) params.set('newPropertyType', filterState.newPropertyType);
     if (region) params.set('region', region);
     if (commune) params.set('commune', commune);
+    if (fields) params.set('fields', fields);
 
     setIsLoading(true);
 
@@ -226,15 +253,22 @@ function HomePageContent() {
       .then((result) => {
         if (result.success) {
           setServerProperties(result.data);
-          setServerCategoryCounts(result.categoryCounts || DEFAULT_COUNTS);
+          setServerCategoryCounts(result.categoryCounts || DEFAULT_CATEGORY_COUNTS);
           setServerOperationCounts(result.operationCounts || { for_sale: 0, for_rent: 0 });
           setServerCommuneCounts(result.communeCounts || {});
+          setHasLoadedProperties(true);
+          setHasFullProperties(fields !== 'map');
         }
       })
       .catch((err) => {
         if (err.name !== 'AbortError') console.error('Error loading properties:', err);
       })
-      .finally(() => setIsLoading(false));
+      .finally(() => {
+        // Un pedido cancelado no apaga el estado del que lo reemplazó.
+        if (abortRef.current !== controller) return;
+        fetchingRef.current = false;
+        setIsLoading(false);
+      });
   }, []);
 
   // Debounced fetch: dispara request 300ms después de que el usuario deja de cambiar filtros
@@ -247,13 +281,64 @@ function HomePageContent() {
     }, 300);
   }, [fetchProperties]);
 
-  // Re-fetch cuando cambian los filtros relevantes (NO nearby — eso es client-side)
+  // El primer pedido del catálogo se aplaza hasta que el navegador esté libre
+  // (ver el efecto de abajo). El handle se guarda para cancelarlo si el
+  // visitante cambia un filtro o abre el mapa antes.
+  const idleHandleRef = useRef<number | ReturnType<typeof setTimeout> | null>(null);
+  const initialFetchDoneRef = useRef(false);
+  // Con el carrusel ya pintado por el servidor, el primer pedido puede llevar
+  // solo los campos de los pines. Si no hubo destacadas, la portada cae al
+  // carrusel del cliente y necesita la fila completa.
+  const initialFields: 'map' | undefined = initialFeatured.length > 0 ? 'map' : undefined;
+
+  const cancelIdleFetch = useCallback(() => {
+    if (idleHandleRef.current === null) return;
+    if ('cancelIdleCallback' in window) {
+      window.cancelIdleCallback(idleHandleRef.current as number);
+    } else {
+      clearTimeout(idleHandleRef.current as ReturnType<typeof setTimeout>);
+    }
+    idleHandleRef.current = null;
+  }, []);
+
+  // Re-fetch cuando cambian los filtros relevantes (NO nearby — eso es client-side).
+  // El primer pedido del catálogo (1,5 MB) espera a que el navegador quede libre:
+  // el HTML ya trae el hero y los contadores, así que no compite con el LCP.
+  // Un cambio de filtro o la activación del mapa lo adelantan.
   useEffect(() => {
+    if (!initialFetchDoneRef.current) {
+      initialFetchDoneRef.current = true;
+      const run = () => {
+        idleHandleRef.current = null;
+        fetchProperties(filters, selectedRegion, selectedCommune, initialFields);
+      };
+      if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+        idleHandleRef.current = window.requestIdleCallback(run, { timeout: 2500 });
+      } else {
+        idleHandleRef.current = setTimeout(run, 1200);
+      }
+      return cancelIdleFetch;
+    }
+
     debouncedFetch(filters, selectedRegion, selectedCommune);
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
-  }, [filters.operationType, filters.propertyType, filters.minPrice, filters.maxPrice, filters.minBedrooms, filters.minBathrooms, filters.minPrivates, filters.searchQuery, filters.newPropertyType, selectedRegion, selectedCommune, debouncedFetch]);
+  }, [filters.operationType, filters.propertyType, filters.minPrice, filters.maxPrice, filters.minBedrooms, filters.minBathrooms, filters.minPrivates, filters.searchQuery, filters.newPropertyType, selectedRegion, selectedCommune, debouncedFetch, cancelIdleFetch, fetchProperties, initialFields]);
+
+  // «Mi Ubicación» y la búsqueda por POI filtran en el cliente y muestran la
+  // grilla, que necesita la fila completa: si el pedido inicial vino recortado
+  // a los campos del mapa, se pide ahora el catálogo completo. Sin esto,
+  // activar nearby con los filtros ya en su estado inicial no dispara el efecto
+  // de filtros y la grilla quedaría con pines sin imágenes.
+  useEffect(() => {
+    if (hasFullProperties) return;
+    if (!nearbyActive && !activePoi) return;
+    cancelIdleFetch();
+    // Comparte el debounce con el efecto de filtros: un solo pedido aunque
+    // activar nearby/POI también reinicie los filtros.
+    debouncedFetch(filters, selectedRegion, selectedCommune);
+  }, [hasFullProperties, nearbyActive, activePoi, cancelIdleFetch, debouncedFetch, filters, selectedRegion, selectedCommune]);
 
   // ═══════════════════════════════════════════════════════════════════════════
   // FILTRADO CLIENT-SIDE: Solo nearby mode (necesita GPS del usuario)
@@ -277,7 +362,7 @@ function HomePageContent() {
   const categoryCounts = useMemo(() => {
     if (!activePoi && (!nearbyActive || !userLocation)) return serverCategoryCounts;
     // Recalcular contadores desde el set filtrado (nearby o alrededor del POI)
-    const counts: Record<PropertyType, number> = { ...DEFAULT_COUNTS, all: propertiesFiltered.length };
+    const counts: Record<PropertyType, number> = { ...DEFAULT_CATEGORY_COUNTS, all: propertiesFiltered.length };
     for (const p of propertiesFiltered) {
       if (counts[p.property_type] !== undefined) counts[p.property_type]++;
     }
@@ -311,9 +396,12 @@ function HomePageContent() {
 
   // 5. Conteo de propiedades nuevas (year_built > currentYear)
   const currentYear = new Date().getFullYear();
+  // Mientras no llega el primer fetch manda el valor del servidor: el botón
+  // «Nuevas» no cambia de ancho y no se parte a otra fila (CLS +0,21 en móvil).
   const newPropertiesCount = useMemo(() => {
+    if (!hasLoadedProperties) return initialNewPropertiesCount;
     return serverProperties.filter((p) => p.year_built != null && p.year_built > currentYear).length;
-  }, [serverProperties, currentYear]);
+  }, [hasLoadedProperties, initialNewPropertiesCount, serverProperties, currentYear]);
 
   // 6. Conteo por socio (partner_id) para el carrusel de socios
   const partnerCounts = useMemo(() => {
@@ -343,6 +431,7 @@ function HomePageContent() {
     setTargetLocation({ lat: loc.lat, lng: loc.lng, zoom: loc.zoom });
     setNearbyActive(false);
     setActivePoi(null);
+    setMapActivation((n) => n + 1);
   }, []);
 
   // Seleccionar un punto de interés / dirección para buscar alrededor
@@ -357,6 +446,7 @@ function HomePageContent() {
     setSelectedRegion(null);
     setSelectedCommune(null);
     setTargetLocation({ lat: poi.lat, lng: poi.lng, zoom: poi.zoom || 14.5 });
+    setMapActivation((n) => n + 1);
     // Resetear filtros de búsqueda para traer todo y filtrar alrededor del punto
     setFilters((prev) => ({
       ...prev,
@@ -399,6 +489,7 @@ function HomePageContent() {
     setSelectedRegion(null);
     setSelectedCommune(null);
     setTargetLocation({ lat, lng, zoom: 13 });
+    setMapActivation((n) => n + 1);
     // Resetear filtros de búsqueda y geográficos para traer todo desde el server
     setFilters((prev) => ({
       ...prev,
@@ -447,6 +538,14 @@ function HomePageContent() {
     );
   }, [nearbyActive, activateNearby]);
 
+  // El mapa se monta bajo demanda: al activarse, si el catálogo aún no llegó,
+  // se pide en ese momento en vez de esperar al ocio del navegador.
+  const handleMapActivate = useCallback(() => {
+    if (hasLoadedProperties || fetchingRef.current) return;
+    cancelIdleFetch();
+    fetchProperties(filters, selectedRegion, selectedCommune, initialFields);
+  }, [hasLoadedProperties, cancelIdleFetch, fetchProperties, filters, selectedRegion, selectedCommune, initialFields]);
+
   // Limpiar TODO: filtros, ubicación, nearby, búsqueda
   // Devuelve el portal a su estado inicial, mapa incluido: sin esto el mapa
   // quedaba ajustado a todo Chile al cambiar el set de propiedades.
@@ -489,6 +588,12 @@ function HomePageContent() {
     filters.minBedrooms === null && filters.minBathrooms === null && filters.minPrivates === null &&
     filters.searchQuery === '' && filters.newPropertyType === null;
 
+  // El carrusel del servidor solo sirve mientras el usuario no cambie la
+  // operación ni aplique filtros: en ese momento manda `propertiesFiltered`.
+  const showServerFeatured =
+    isDefaultState && filters.operationType === initialOperation && initialFeatured.length > 0;
+  const showCarousel = isDefaultState && (showServerFeatured || isLoading || propertiesFiltered.length > 0);
+
   return (
     <div className="flex flex-col h-[calc(100vh-64px)] overflow-hidden">
       {/* Barra Superior de Filtros */}
@@ -522,7 +627,11 @@ function HomePageContent() {
       {/* Botón Flotante Móviles */}
       <div className="md:hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-50">
         <button
-          onClick={() => setMobileView(mobileView === 'list' ? 'map' : 'list')}
+          onClick={() => {
+            const next = mobileView === 'list' ? 'map' : 'list';
+            if (next === 'map') setMapActivation((n) => n + 1);
+            setMobileView(next);
+          }}
           className="flex items-center gap-2 px-5 py-3 bg-slate-900 text-white font-bold text-sm rounded-full shadow-2xl hover:bg-blue-600 transition-all scale-105 active:scale-95"
         >
           {mobileView === 'list' ? (
@@ -586,7 +695,12 @@ function HomePageContent() {
                   </span>
                 )}
                 <span className="text-xs font-semibold text-slate-500" suppressHydrationWarning>
-                  {propertiesFiltered.length} resultados
+                  {hasLoadedProperties
+                    ? propertiesFiltered.length
+                    : filters.operationType === 'for_rent'
+                      ? operationCounts.for_rent
+                      : operationCounts.for_sale}{' '}
+                  resultados
                 </span>
                 {/* Guardar la búsqueda: es lo que le da un motivo real a la
                     cuenta. Va en este grupo alineado a la derecha para que al
@@ -613,8 +727,13 @@ function HomePageContent() {
                 En estado por defecto el hueco del carrusel se reserva desde el
                 primer render (esqueleto con el mismo alto), también mientras el
                 catálogo carga: así el salto esqueleto→destacadas no empuja nada. */}
-            {isDefaultState && (isLoading || propertiesFiltered.length > 0) ? (
-              !isLoading && propertiesFiltered.length > 0 ? (
+            {showCarousel ? (
+              showServerFeatured ? (
+                <FeaturedCarousel
+                  properties={initialFeatured}
+                  preserveOrder
+                />
+              ) : !isLoading && hasFullProperties && propertiesFiltered.length > 0 ? (
                 <FeaturedCarousel
                   properties={propertiesFiltered}
                 />
@@ -624,7 +743,7 @@ function HomePageContent() {
             ) : (
               <PropertyGrid
                 properties={propertiesFiltered}
-                loading={isLoading}
+                loading={isLoading || !hasFullProperties}
                 hoveredPropertyId={hoveredPropertyId}
                 onHoverProperty={handleHoverProperty}
                 onResetFilters={handleResetAll}
@@ -656,36 +775,12 @@ function HomePageContent() {
             detectedCity={detectedCity}
             activePoi={activePoi}
             onPropertySelect={handlePropertySelect}
+            activationSignal={mapActivation}
+            onActivate={handleMapActivate}
           />
           </div>
         </section>
       </div>
     </div>
-  );
-}
-
-export default function HomeClient() {
-  return (
-    <Suspense
-      fallback={
-        // El fallback reserva exactamente la misma altura que el contenido real
-        // (100vh menos el navbar). Antes medía "lo que ocupara" su texto con
-        // `flex-1`, así que al hidratar el `main` crecía y empujaba el pie de
-        // página fuera de pantalla: era el mayor layout-shift del home
-        // (CLS +0,11). Con la altura fija el documento mide lo mismo antes y
-        // después de hidratar.
-        <div
-          className="flex flex-col h-[calc(100vh-64px)] overflow-hidden bg-slate-50"
-          role="status"
-          aria-live="polite"
-        >
-          <div className="flex-1 flex items-center justify-center text-sm font-semibold text-slate-500">
-            Cargando Rix7...
-          </div>
-        </div>
-      }
-    >
-      <HomePageContent />
-    </Suspense>
   );
 }

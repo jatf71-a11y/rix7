@@ -4,12 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from './AuthProvider';
 import { loadClient } from '@/lib/supabase/client';
 import { X, Mail, AlertCircle, CheckCircle2, Loader2, ArrowLeft } from 'lucide-react';
-import {
-  describeAuthError,
-  hasAuthError,
-  parseAuthErrorFromUrl,
-  stripAuthError,
-} from '@/lib/utils/authMessages';
+import { describeAuthError } from '@/lib/utils/authMessages';
 import {
   describeAnonKeyProblem,
   describeSupabaseUrlProblem,
@@ -114,8 +109,7 @@ function GoogleLogo() {
 }
 
 export function AuthModal() {
-  const { isAuthModalOpen, authReason, authError, user, closeAuthModal, openAuthModal } =
-    useAuth();
+  const { isAuthModalOpen, authReason, authError, user, closeAuthModal } = useAuth();
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -158,35 +152,6 @@ export function AuthModal() {
       closeAuthModal();
     }
   }, [user, closeAuthModal]);
-
-  /**
-   * Al volver de Google (o de un enlace vencido) Supabase deja el error en la
-   * URL. Sin leerlo, el acceso fallido se ve como si no hubiera pasado nada: la
-   * persona vuelve sin sesión y sin explicación.
-   */
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-
-    const search = window.location.search;
-    if (!hasAuthError(search)) return;
-
-    const parsed = parseAuthErrorFromUrl(search);
-    if (!parsed) return;
-
-    // El mensaje va al contexto (no al estado local) porque al montarse el modal
-    // limpia su formulario, y eso borraría un mensaje guardado acá. Con el error
-    // en el contexto sobrevive a esa limpieza.
-    openAuthModal(undefined, parsed.message);
-
-    // Se limpia el error de la URL para que recargar no lo repita. El `code` y
-    // el `state` no se tocan: son los que canjean la sesión cuando vuelve bien.
-    const clean = stripAuthError(search);
-    window.history.replaceState(
-      null,
-      '',
-      `${window.location.pathname}${clean}${window.location.hash}`
-    );
-  }, [openAuthModal]);
 
   if (!isAuthModalOpen) return null;
 

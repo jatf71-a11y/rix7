@@ -413,7 +413,7 @@ export function PropertyFilters({
             >
               <Tag className="w-3.5 h-3.5" />
               <span>Comprar</span>
-              <span className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded-full ${
+              <span className={`inline-flex items-center justify-center min-w-[2.25rem] text-[10px] font-extrabold px-1.5 py-0.5 rounded-full ${
                 !isRent ? 'bg-blue-100 text-blue-700' : 'bg-slate-200 text-slate-600'
               }`} suppressHydrationWarning>{operationCounts.for_sale}</span>
             </button>
@@ -428,7 +428,7 @@ export function PropertyFilters({
             >
               <KeyRound className="w-3.5 h-3.5" />
               <span>Arrendar</span>
-              <span className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded-full ${
+              <span className={`inline-flex items-center justify-center min-w-[2.25rem] text-[10px] font-extrabold px-1.5 py-0.5 rounded-full ${
                 isRent ? 'bg-white/30 text-white' : 'bg-slate-200 text-slate-600'
               }`} suppressHydrationWarning>{operationCounts.for_rent}</span>
             </button>

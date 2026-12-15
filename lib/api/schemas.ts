@@ -158,6 +158,8 @@ export const propertiesQuerySchema = z.object({
   partnerId: idSchema.optional(),
   page: nonNegativeInt(10_000).catch(1).default(1),
   limit: nonNegativeInt(2000).catch(50).default(50),
+  /** `map` recorta cada fila a los campos de los pines (portada); ausente = fila completa. */
+  fields: z.enum(['map']).optional(),
 });
 
 // ═══ /api/properties/[id] ═══

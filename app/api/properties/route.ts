@@ -11,6 +11,7 @@ import {
 } from '@/lib/data/propertyFilters';
 import { OPERATION_ALIASES, propertiesQuerySchema } from '@/lib/api/schemas';
 import { searchParamsToObject, validateInput } from '@/lib/api/validate';
+import { fetchCatalogPage } from '@/lib/data/catalogPage';
 
 // ═══ Caché de borde ═══
 // El catálogo nacional solo cambia con un deploy, pero las propiedades también
@@ -39,96 +40,25 @@ type BaseFilterParams = PropertyFilterParams;
 type NewPropertyType = PropertyFilterParams['newPropertyType'];
 
 /**
- * Lo que devuelve `search_properties_catalog` (migración 0037): la página ya
- * filtrada y los contadores que la UI muestra, calculados en la base.
+ * Campos que necesita el mapa de la portada (`fields=map`): los pines y su
+ * popup, y los contadores que el cliente recalcula sobre el mismo set
+ * (nuevas, socios, comuna, categoría, operación). El resto (imágenes,
+ * features, descripción, agentes, costos) solo viaja en el pedido completo.
  */
-interface CatalogPage {
-  data: Record<string, unknown>[];
-  total: number;
-  /** Filas del recuadro chileno sin filtros: distingue «base vacía» de «sin resultados». */
-  catalog_size: number;
-  category_counts: Record<string, number>;
-  operation_counts: { for_sale: number; for_rent: number };
-  commune_counts: Record<string, number>;
-}
+const MAP_FIELDS = [
+  'id', 'title', 'address', 'city', 'price', 'property_type', 'status',
+  'bedrooms', 'bathrooms', 'area_sqm', 'year_built', 'lat', 'lng', 'partner_id',
+] as const;
 
-/**
- * Valida la forma del JSON del RPC.
- *
- * La base puede tener la función vieja (o no tenerla): en ese caso llega un
- * error de PostgREST o un arreglo de filas, y esta comprobación manda la
- * petición al camino anterior en vez de romper. `catalog_size` es obligatorio
- * porque sin él no se puede distinguir una base vacía de una búsqueda sin
- * resultados.
- */
-function asCatalogPage(value: unknown): CatalogPage | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const page = value as Partial<CatalogPage>;
-  if (
-    !Array.isArray(page.data) ||
-    typeof page.total !== 'number' ||
-    typeof page.catalog_size !== 'number'
-  ) {
-    return null;
-  }
-  return {
-    data: page.data,
-    total: page.total,
-    catalog_size: page.catalog_size,
-    category_counts: page.category_counts ?? {},
-    operation_counts: page.operation_counts ?? { for_sale: 0, for_rent: 0 },
-    commune_counts: page.commune_counts ?? {},
-  };
-}
-
-/**
- * Camino rápido: filtrado, contadores y paginación en la base.
- *
- * Devuelve `null` cuando el RPC no existe todavía o responde algo inesperado;
- * el llamador cae entonces al camino anterior. Ese fallback es deliberado: el
- * código puede desplegarse antes que la migración y el buscador sigue andando.
- */
-async function fetchCatalogPage(params: {
-  operation: string;
-  propertyType: string;
-  searchQuery: string;
-  region: string;
-  commune: string;
-  minPrice: number | null;
-  maxPrice: number | null;
-  minBedrooms: number | null;
-  minBathrooms: number | null;
-  minPrivates: number | null;
-  newPropertyType: string | null;
-  partnerId: string | null;
-  page: number;
-  limit: number;
-}): Promise<CatalogPage | null> {
-  try {
-    const { createClient } = await import('@/lib/supabase/server');
-    const supabase = createClient();
-    const { data, error } = await supabase.rpc('search_properties_catalog', {
-      p_operation: params.operation,
-      p_property_type: params.propertyType,
-      p_search: params.searchQuery,
-      p_region: params.region,
-      p_commune: params.commune,
-      p_min_price: params.minPrice,
-      p_max_price: params.maxPrice,
-      p_min_bedrooms: params.minBedrooms,
-      p_min_bathrooms: params.minBathrooms,
-      p_min_privates: params.minPrivates,
-      p_new_property_type: params.newPropertyType,
-      p_partner_id: params.partnerId,
-      p_page: params.page,
-      p_limit: params.limit,
-    });
-    if (error) return null;
-    return asCatalogPage(data);
-  } catch {
-    // Función ausente, red caída o respuesta rara: camino anterior.
-    return null;
-  }
+function toMapFields(properties: Property[]): Property[] {
+  return properties.map((property) => {
+    const row = property as unknown as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const key of MAP_FIELDS) {
+      if (row[key] !== undefined) out[key] = row[key];
+    }
+    return out as unknown as Property;
+  });
 }
 
 // ═══ Camino anterior (mientras la migración 0037 no esté aplicada) ═══
@@ -173,9 +103,10 @@ function fromRows(
     page: number;
     limit: number;
     newPropertyType: NewPropertyType;
+    mapOnly: boolean;
   } & BaseFilterParams
 ) {
-  const { operation, propertyType, newPropertyType, partnerId, page, limit, ...baseParams } = filters;
+  const { operation, propertyType, newPropertyType, partnerId, page, limit, mapOnly, ...baseParams } = filters;
 
   // Contadores por operación: mismo set base (con ubicación y corredora) pero
   // sin la operación, que es el filtro activo.
@@ -200,11 +131,12 @@ function fromRows(
   const filtered = filterProperties(base, { propertyType, newPropertyType });
 
   const start = (page - 1) * limit;
+  const paged = filtered.slice(start, start + limit);
 
   return NextResponse.json(
     {
       success: true,
-      data: filtered.slice(start, start + limit),
+      data: mapOnly ? toMapFields(paged) : paged,
       total: filtered.length,
       page,
       totalPages: Math.ceil(filtered.length / limit),
@@ -247,6 +179,7 @@ export async function GET(request: NextRequest) {
 
   const page = q.page;
   const limit = q.limit;
+  const mapOnly = q.fields === 'map';
 
   const baseParams: BaseFilterParams = {
     searchQuery,
@@ -280,10 +213,11 @@ export async function GET(request: NextRequest) {
     });
 
     if (catalogPage && catalogPage.catalog_size > 0) {
+      const rows = normalizeProperties(catalogPage.data);
       return NextResponse.json(
         {
           success: true,
-          data: normalizeProperties(catalogPage.data),
+          data: mapOnly ? toMapFields(rows) : rows,
           total: catalogPage.total,
           page,
           totalPages: Math.ceil(catalogPage.total / limit),
@@ -310,6 +244,7 @@ export async function GET(request: NextRequest) {
           partnerId,
           page,
           limit,
+          mapOnly,
         });
       }
     }
@@ -323,6 +258,7 @@ export async function GET(request: NextRequest) {
     partnerId,
     page,
     limit,
+    mapOnly,
   });
 }
 
@@ -336,9 +272,10 @@ function fromCatalog(
     partnerId: string | null;
     page: number;
     limit: number;
+    mapOnly: boolean;
   }
 ) {
-  const { operation, propertyType, newPropertyType, partnerId, page, limit } = filters;
+  const { operation, propertyType, newPropertyType, partnerId, page, limit, mapOnly } = filters;
 
   const base = filterProperties(ALL_PROPERTIES, { ...baseParams, operation, partnerId });
   const categoryCounts = countByCategory(base);
@@ -363,7 +300,7 @@ function fromCatalog(
   return NextResponse.json(
     {
       success: true,
-      data: paged,
+      data: mapOnly ? toMapFields(paged) : paged,
       total: filtered.length,
       totalCatalog: ALL_PROPERTIES.length,
       page,

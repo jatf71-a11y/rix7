@@ -72,7 +72,7 @@ chico (18 KB, 227 ms): el problema es la **cola**, no el peso.
 resueltas en el servidor (mismo patrón que ya se aplicó en `/empresas/[slug]`,
 2.1) + `<link rel="preload" as="image">` del primer hero. Objetivo: **LCP < 1,5 s**.
 
-### 3. `maplibre-gl-shared.mjs` (481 KB) se descarga en la home 🔴
+### 3. `maplibre-gl-shared.mjs` (481 KB) se descarga en la home 🟢 **resuelto**
 
 El mapa de la home lo usa, así que el chunk llega; pero es el recurso más pesado
 del sitio entero, compite por ancho de banda con el LCP, y en la corrida midió
@@ -83,7 +83,15 @@ default es ver el mapa, en desktop lo es el listado).
 sobre su contenedor o IntersectionObserver — y precargarlo solo cuando haya
 pista de intención (hover sobre "TU CIUDAD GIS", clic en un pin de la lista).
 
-### 4. Logos del carrusel de socios con descargas lentas y sin dimensiones 🟡
+**Hecho (2026-12-15).** `PropertyMap` pinta un marcador de posición del mismo
+alto y monta `MapContainerInner` solo con intención: clic, toque, rueda o una
+acción explícita de la página (elegir ciudad, POI, «Mi Ubicación», «Ver Mapa»
+en móvil). El chunk ya no aparece en el manifiesto de `/page`. En la misma
+tanda, el primer pedido del catálogo (1,5 MB / 171 KB gzip) se aplaza hasta
+que el navegador queda libre (`requestIdleCallback`), y el contador de
+resultados usa el valor del servidor hasta que llega ese pedido.
+
+### 4. Logos del carrusel de socios con descargas lentas y sin dimensiones 🟢 **resuelto**
 
 Los logos remotos (`yapo.png` 1.319 ms, `toctoc.png` 1.081 ms, `portalinmobiliario.png`
 1.080 ms — ¡1–2 KB cada uno!) arrastran la conexión en el arranque. Además
@@ -92,6 +100,10 @@ que es una de las fuentes del CLS del problema 1 cuando algún logo llega tarde.
 
 **Arreglo (~2 h):** localizar esos logos en `/public` (o pasarlos por `next/image`
 con `width`/`height` fijos y `loading="lazy"`; son iconos, no contenido).
+
+**Hecho (2026-12-15).** Los logos ya viven en `/public/logos` (catálogo
+`lib/data/partners.ts`) y `PartnerLogo` les pone `width={96}`, `height={96}`,
+`loading="lazy"` y `decoding="async"`: reservan su caja y no arrastran la carga.
 
 ### 5. FCP≈LCP y TTFB ~700 ms en la home 🟡
 

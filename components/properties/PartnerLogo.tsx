@@ -51,6 +51,12 @@ export function PartnerLogo({
       src={logo}
       alt={decorative ? '' : name}
       title={decorative ? undefined : name}
+      // Los logos son cuadrados y chicos (32–500 px): dimensiones explícitas
+      // para reservar su caja y `lazy` porque son íconos, no contenido.
+      width={96}
+      height={96}
+      loading="lazy"
+      decoding="async"
       className={`object-contain ${className}`}
       onError={() => setFailed(true)}
     />

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useCallback, useState } from 'react';
+import { useEffect, useRef, useCallback, useState } from 'react';
 import { Map as MapLibreMap, setWorkerUrl, NavigationControl, Marker, Popup, LngLatBounds, GeoJSONSource } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { Property } from '@/lib/types/property';
@@ -94,7 +94,6 @@ export default function MapContainerInner({
   const markersRef = useRef<Map<string, Marker>>(new Map());
   const openPopupMarkerRef = useRef<Marker | null>(null);
   const userMarkerRef = useRef<Marker | null>(null);
-  const effectiveUserLocation = externalUserLocation;
   // Indica que el mapa ya fue creado. Permite reintentar el dibujo del pin / beacon
   // si la ubicación (GPS) llegó antes de que el mapa terminara de inicializarse.
   const [mapReady, setMapReady] = useState(false);
@@ -167,10 +166,10 @@ export default function MapContainerInner({
   // mapReady en las deps: si el GPS respondió antes de que el mapa existiera,
   // al crearse el mapa este efecto se re-ejecuta y dibuja el pin (no se descarta).
   useEffect(() => {
-    if (!map.current || !mapReady || !effectiveUserLocation) return;
+    if (!map.current || !mapReady || !externalUserLocation) return;
     if (!targetLocation) {
       map.current.flyTo({
-        center: [effectiveUserLocation.lng, effectiveUserLocation.lat],
+        center: [externalUserLocation.lng, externalUserLocation.lat],
         zoom: 13,
         duration: 2000,
       });
@@ -198,7 +197,7 @@ export default function MapContainerInner({
       el.title = 'Mi Ubicación';
 
       userMarkerRef.current = new Marker({ element: el })
-        .setLngLat([effectiveUserLocation.lng, effectiveUserLocation.lat])
+        .setLngLat([externalUserLocation.lng, externalUserLocation.lat])
         .addTo(map.current);
 
       const popup = new Popup({ offset: 24, closeButton: false, maxWidth: '230px' })
@@ -223,13 +222,13 @@ export default function MapContainerInner({
       markerEl.addEventListener('mouseleave', () => { try { (marker as any).closePopup(); } catch {} });
       markerEl.style.cursor = 'pointer';
     }
-  }, [effectiveUserLocation, targetLocation, mapReady]);
+  }, [externalUserLocation, targetLocation, mapReady]);
 
   // ─── Expanding rings: DOM-based, scale with zoom ────────────────────
   const pingOverlayRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!map.current || !effectiveUserLocation) return;
+    if (!map.current || !externalUserLocation) return;
     if (!nearbyActive) return; // Solo mostrar ondas cuando el usuario activa "Mi Ubicación"
     const mapInstance = map.current;
     const overlay = pingOverlayRef.current;
@@ -238,7 +237,7 @@ export default function MapContainerInner({
     overlay.style.display = 'block';
 
     const updatePosition = () => {
-      const center = [effectiveUserLocation.lng, effectiveUserLocation.lat] as [number, number];
+      const center = [externalUserLocation.lng, externalUserLocation.lat] as [number, number];
       const pt = mapInstance.project(center);
       overlay.style.setProperty('--ring-x', `${pt.x}px`);
       overlay.style.setProperty('--ring-y', `${pt.y}px`);
@@ -260,7 +259,7 @@ export default function MapContainerInner({
       mapInstance.off('zoom', updatePosition);
       mapInstance.off('resize', updatePosition);
     };
-  }, [effectiveUserLocation, nearbyActive]);
+  }, [externalUserLocation, nearbyActive]);
 
   // ─── Punto de Interés (POI): centrar, marcador y círculo de radio ───
   const poiMarkerRef = useRef<Marker | null>(null);
@@ -419,14 +418,20 @@ export default function MapContainerInner({
         if (openPopupMarkerRef.current && openPopupMarkerRef.current !== marker) {
           try { openPopupMarkerRef.current.getPopup()?.remove(); } catch {}
         }
+        ensurePopup();
         marker.togglePopup();
         openPopupMarkerRef.current = marker.getPopup()?.isOpen() ? marker : null;
       });
 
-      const isRent = p.status === 'for_rent';
-      const statusColor = isRent ? '#2563EB' : '#059669';
-      const statusLabel = isRent ? 'Arriendo' : 'Venta';
-      const detailPopup = new Popup({ offset: size * 1.3, closeButton: false, maxWidth: '240px' }).setHTML(
+      // El HTML del popup se arma en el primer clic, no para cada pin visible:
+      // con 300 pines, construir 300 tarjetas en cada reencuadre bloqueaba el
+      // hilo principal sin que nadie las viera.
+      const ensurePopup = () => {
+        if (marker.getPopup()) return;
+        const isRent = p.status === 'for_rent';
+        const statusColor = isRent ? '#2563EB' : '#059669';
+        const statusLabel = isRent ? 'Arriendo' : 'Venta';
+        marker.setPopup(new Popup({ offset: size * 1.3, closeButton: false, maxWidth: '240px' }).setHTML(
         `<div style="font-family:system-ui;background:white;border-radius:12px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,0.10);border:1px solid #e2e8f0;min-width:200px;">
           <div style="position:relative;">
             <div style="height:4px;background:linear-gradient(90deg,${statusColor},${color});"></div>
@@ -454,12 +459,11 @@ export default function MapContainerInner({
             </div>
           </div>
         </div>`
-      );
-
-      marker.setPopup(detailPopup);
+        ));
+      };
 
       if (showLabels || isSelected) {
-        const priceStr = isRent ? `${formatMapPrice(p.price)}/mes` : formatMapPrice(p.price);
+        const priceStr = p.status === 'for_rent' ? `${formatMapPrice(p.price)}/mes` : formatMapPrice(p.price);
         el.title = priceStr;
       }
 
@@ -510,7 +514,7 @@ export default function MapContainerInner({
   // ─── Centrar en la Plaza de Armas de la ciudad (cuando geolocation la resuelve) ───
   const prevCenterKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!map.current || !center) return;
+    if (!map.current) return;
     const key = `${center[0]},${center[1]}`;
     if (prevCenterKeyRef.current === null) {
       // Primer render: el mapa ya se construyó con este centro
@@ -520,9 +524,9 @@ export default function MapContainerInner({
     if (prevCenterKeyRef.current === key) return;
     prevCenterKeyRef.current = key;
     if (targetLocation) return;
-    if (effectiveUserLocation) return;
+    if (externalUserLocation) return;
     map.current.flyTo({ center: [center[0], center[1]], zoom: 13, duration: 2000 });
-  }, [center, targetLocation, effectiveUserLocation]);
+  }, [center, targetLocation, externalUserLocation]);
 
   // ─── Auto-fit bounds (solo en cambios de filtro posteriores) ─────────
   const prevCountRef = useRef(properties.length);
@@ -537,7 +541,7 @@ export default function MapContainerInner({
     }
     if (properties.length === prevCountRef.current) return;
     if (targetLocation) return;
-    if (effectiveUserLocation) return;
+    if (externalUserLocation) return;
     // Primera carga de datos: NO auto-ajustar a todo Chile. El mapa debe
     // quedarse centrado en la Plaza de Armas de la ciudad del usuario.
     if (prevCountRef.current === 0) {
@@ -552,7 +556,7 @@ export default function MapContainerInner({
       bounds.extend([p.lng, p.lat]);
     }
     map.current.fitBounds(bounds, { padding: 50, maxZoom: 14, duration: 1500 });
-  }, [properties.length, targetLocation, effectiveUserLocation]);
+  }, [properties.length, targetLocation, externalUserLocation]);
 
   // ─── Destacar propiedad seleccionada ────────────────────────────────
   useEffect(() => {
@@ -565,8 +569,8 @@ export default function MapContainerInner({
 
   // ─── FlyTo mi ubicación ────────────────────────────────────────────
   const flyToMyLocation = () => {
-    if (!map.current || !effectiveUserLocation) return;
-    map.current.flyTo({ center: [effectiveUserLocation.lng, effectiveUserLocation.lat], zoom: 14, duration: 1500 });
+    if (!map.current || !externalUserLocation) return;
+    map.current.flyTo({ center: [externalUserLocation.lng, externalUserLocation.lat], zoom: 14, duration: 1500 });
   };
 
   return (
@@ -625,7 +629,7 @@ export default function MapContainerInner({
       </div>
 
       {/* ═══ Panel compacto de propiedades cercanas ═══ */}
-      {nearbyActive && effectiveUserLocation && properties.length > 0 && (
+      {nearbyActive && externalUserLocation && properties.length > 0 && (
         <div className="absolute bottom-14 left-1/2 -translate-x-1/2 z-[1000] flex items-center gap-2 bg-white/90 backdrop-blur-md px-4 py-2 rounded-full shadow-lg shadow-black/10 border border-slate-200/80 pointer-events-none">
           <div className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
           <span className="text-sm font-semibold text-slate-800">
@@ -636,7 +640,7 @@ export default function MapContainerInner({
       )}
 
       {/* Botón volver a mi ubicación */}
-      {nearbyActive && effectiveUserLocation && (
+      {nearbyActive && externalUserLocation && (
         <button
           onClick={flyToMyLocation}
           className="absolute bottom-14 right-4 z-[1000] p-3 bg-red-600 text-white rounded-full shadow-xl shadow-red-600/30 hover:bg-red-700 hover:scale-105 active:scale-95 transition-all"
