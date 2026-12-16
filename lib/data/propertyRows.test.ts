@@ -7,7 +7,7 @@
  */
 import { describe, it, expect } from 'vitest';
 
-import { mergePropertyRows } from './propertyRows';
+import { catalogPropertyUuid, mergePropertyRows } from './propertyRows';
 
 describe('mergePropertyRows', () => {
   it('deja pasar las fichas del catálogo de una corredora que no está en la tabla', () => {
@@ -57,6 +57,21 @@ describe('mergePropertyRows', () => {
 
     // `compartida` está en las dos: entra una vez, la de la tabla.
     expect(merged.map((row) => row.id)).toEqual(['uuid-1', 'compartida', 'suelta']);
+  });
+
+  it('omite la ficha del catálogo sin corredora cuando su uuid v5 ya está en la tabla', () => {
+    // Catálogo nacional cargado completo: las fichas del portal no tienen
+    // partner_id, así que antes solo se cruzaba por id legible y quedaban dos URLs.
+    const uuid = catalogPropertyUuid('xv-casa-arica-venta');
+    const hot = [{ id: uuid, partner_id: null, created_at: '2026-06-01T00:00:00Z' }];
+    const catalog = [
+      { id: 'xv-casa-arica-venta', partner_id: null },
+      { id: 'xv-depto-arica-venta', partner_id: null },
+    ];
+
+    const merged = mergePropertyRows(hot, catalog);
+
+    expect(merged.map((row) => row.id)).toEqual([uuid, 'xv-depto-arica-venta']);
   });
 
   it('una tabla vacía devuelve el catálogo completo', () => {

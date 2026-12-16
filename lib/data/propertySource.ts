@@ -13,11 +13,11 @@ import { isSupabaseConfigured } from '@/lib/supabase/config';
  * peor que uno con el catálogo del build.
  */
 
-/** Límites del buscador: Chile continental completo. */
+/** Límites del buscador: Chile completo (continente, islas y Antártica), igual que 0044. */
 const CHILE_BOUNDS = {
-  min_lng: -76.0,
-  min_lat: -56.0,
-  max_lng: -66.0,
+  min_lng: -112.0,
+  min_lat: -64.0,
+  max_lng: -58.0,
   max_lat: -17.0,
 };
 

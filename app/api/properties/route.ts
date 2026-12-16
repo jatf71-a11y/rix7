@@ -25,13 +25,15 @@ const CATALOG_CACHE = {
   },
 };
 
-// ═══ Límites del RPC: Chile continental completo ═══
+// ═══ Límites del RPC: Chile completo (continente, islas y Antártica) ═══
 // El recuadro vive dentro de `search_properties_catalog`; acá queda para el
 // camino anterior, que sigue pidiendo las filas y filtrándolas en JavaScript.
+// Mismo recuadro que la migración 0044: incluye Isla de Pascua, Juan Fernández
+// y la Antártica Chilena, que el continente (-76..-66) dejaba fuera.
 const CHILE_BOUNDS = {
-  min_lng: -76.0,
-  min_lat: -56.0,
-  max_lng: -66.0,
+  min_lng: -112.0,
+  min_lat: -64.0,
+  max_lng: -58.0,
   max_lat: -17.0,
 };
 

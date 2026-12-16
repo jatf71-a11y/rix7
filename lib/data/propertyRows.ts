@@ -1,3 +1,24 @@
+import { createHash } from 'node:crypto';
+
+/** Namespace URL (RFC 4122) para derivar el uuid de una ficha del catálogo. */
+const UUID_NAMESPACE_URL = '6ba7b811-9dad-11d1-80b4-00c04fd430c8';
+
+/**
+ * El uuid v5 con que `supabase/seed.sql` y el cargador guardan una ficha del
+ * catálogo: `https://rix7.cl/catalogo/<id-legible>`.
+ */
+export function catalogPropertyUuid(catalogId: string): string {
+  const namespace = Buffer.from(UUID_NAMESPACE_URL.replace(/-/g, ''), 'hex');
+  const hash = createHash('sha1')
+    .update(Buffer.concat([namespace, Buffer.from(`https://rix7.cl/catalogo/${catalogId}`, 'utf8')]))
+    .digest();
+  const bytes = hash.subarray(0, 16);
+  bytes[6] = (bytes[6] & 0x0f) | 0x50;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = bytes.toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 /**
  * Filas del sitemap: **la tabla manda**, el catálogo del build solo aporta lo que
  * la tabla todavía no tiene.
@@ -51,6 +72,8 @@ export function mergePropertyRows(
     ...catalogRows.filter(
       (row) =>
         !hotIds.has(row.id) &&
+        // Cargado en la tabla con su uuid v5: la URL canónica es la uuid.
+        !hotIds.has(catalogPropertyUuid(row.id)) &&
         !(typeof row.partner_id === 'string' && partnersInTable.has(row.partner_id))
     ),
   ];
