@@ -1,6 +1,8 @@
 import { Property } from '@/lib/types/property';
 import { isSupabaseConfigured } from '@/lib/supabase/config';
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export type PropertyDetailSource = 'supabase' | 'national_catalog';
 
 export interface PropertyDetailResult {
@@ -53,4 +55,32 @@ export async function getPropertyById(id: string): Promise<PropertyDetailResult 
   }
 
   return null;
+}
+
+/**
+ * Id canónico de una ficha del catálogo: si la ficha ya está cargada en
+ * `public.properties` con su uuid v5, la URL legible redirige a la del uuid.
+ *
+ * Así una misma ficha tiene una sola dirección (SEO, analítica y vistas); si
+ * la base todavía no tiene esa fila, la URL legible se sirve como siempre.
+ */
+export async function canonicalPropertyId(id: string): Promise<string> {
+  if (!id || UUID_RE.test(id) || !isSupabaseConfigured()) return id;
+
+  const { getCatalogPropertyById } = await import('@/lib/data/propertyCatalog');
+  if (!getCatalogPropertyById(id)) return id;
+
+  const { catalogPropertyUuid } = await import('@/lib/data/propertyRows');
+  const uuid = catalogPropertyUuid(id);
+
+  try {
+    const { createPublicClient } = await import('@/lib/supabase/server');
+    const supabase = createPublicClient();
+    const { data, error } = await supabase.rpc('get_property_by_id', { property_id: uuid });
+    if (!error && data?.length) return uuid;
+  } catch {
+    // Si la base no responde, la URL legible sigue resolviendo al catálogo.
+  }
+
+  return id;
 }

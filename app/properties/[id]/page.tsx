@@ -1,7 +1,7 @@
 import { cache } from 'react';
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
-import { getPropertyById } from '@/lib/data/propertyDetail';
+import { notFound, permanentRedirect } from 'next/navigation';
+import { canonicalPropertyId, getPropertyById } from '@/lib/data/propertyDetail';
 import { getPartnerById } from '@/lib/data/partners-store';
 import { PropertyDetailClient } from '@/components/properties/PropertyDetailClient';
 import { formatArea, getPropertyTypeLabel } from '@/lib/utils/formatters';
@@ -68,6 +68,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 }
 
 export default async function PropertyDetailPage({ params }: PageProps) {
+  const canonicalId = await canonicalPropertyId(params.id);
+  if (canonicalId !== params.id) permanentRedirect(`/properties/${canonicalId}`);
+
   const result = await getProperty(params.id);
   if (!result) {
     notFound();

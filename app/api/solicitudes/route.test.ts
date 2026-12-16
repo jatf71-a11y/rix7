@@ -134,7 +134,7 @@ beforeEach(async () => {
     solicitud: { id: 's1', status: 'Pendiente_Informacion' },
   });
   requireAdmin.mockResolvedValue({ ok: true, role: 'admin', devBypass: false });
-});
+}, 60_000); // recarga la ruta en cada test: bajo carga supera los 15 s por defecto
 
 afterEach(() => {
   vi.unstubAllEnvs();

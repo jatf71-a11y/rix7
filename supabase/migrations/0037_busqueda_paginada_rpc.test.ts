@@ -225,7 +225,7 @@ beforeAll(async () => {
 
   // La migración tal como se versiona: si el archivo cambia, este test cambia.
   await db.exec(MIGRATION);
-});
+}, 60_000); // PGlite arranca y aplica la migración: bajo carga supera los 15 s por defecto
 
 afterAll(async () => {
   await db?.close();

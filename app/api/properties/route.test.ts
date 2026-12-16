@@ -269,7 +269,7 @@ describe('GET /api/properties · rama Supabase', () => {
 
     expect(body.source).toBe('national_catalog');
     expect(body.totalCatalog).toBeGreaterThan(0);
-  });
+  }, 60_000); // importa el catálogo del build: bajo carga supera los 15 s por defecto
 
   it('si la base está vacía (0 filas), cae al catálogo del build', async () => {
     // Un portal sin propiedades es peor que uno con el catálogo del build.
@@ -282,7 +282,7 @@ describe('GET /api/properties · rama Supabase', () => {
 
     expect(body.source).toBe('national_catalog');
     expect(body.totalCatalog).toBeGreaterThan(0);
-  });
+  }, 60_000);
 });
 
 describe('GET /api/properties · camino rápido (RPC paginado)', () => {

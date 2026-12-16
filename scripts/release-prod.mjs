@@ -1259,6 +1259,14 @@ async function main() {
       deployed = true;
       urls = parseDeployUrls(result.output);
     }
+
+    // Aviso (no bloquea): si el catálogo del código cambió y la base quedó vieja.
+    if (step.id === 'schema') {
+      const { catalogDriftAdvisory } = await import('./check-catalogo.mjs');
+      const note = await catalogDriftAdvisory();
+      if (note.warning) console.warn(`  ⚠ ${note.warning}`);
+      else if (note.message) console.log(`  · ${note.message}`);
+    }
   }
 
   console.log(

@@ -72,6 +72,7 @@ const SERVER_ONLY = [
   'lib/email/sendEmail.ts', // API HTTP de Resend, con la clave secreta
   'lib/email/resendProbe.ts', // sonda de la clave de Resend: la consulta el servidor con el secreto, nunca el navegador
   'lib/email/sentryAlertEmail.ts', // arma el HTML del correo que envía el servidor: el enlace a sentry.io lo abre el cliente de correo del destinatario, no el navegador de la app
+  'lib/data/propertyRows.ts', // el host de https://rix7.cl/catalogo/... es solo la cadena base del uuid v5 (namespace RFC 4122): no se pide por red
   'lib/supabase/server.ts', // cliente de servidor
   'lib/supabase/config.ts', // configuración de servidor
   // Consulta de contribuciones al SII: la hace la ruta `/api/contribuciones`
