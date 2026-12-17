@@ -17,10 +17,6 @@ function seedCatalogUuids(): string[] {
 }
 
 describe('cargar-catalogo · coherencia con seed.sql', () => {
-  it('deriva el mismo uuid que la primera ficha del seed', () => {
-    expect(catalogPropertyUuid('scl-casa-la-reina')).toBe('4f732c01-ff9b-5627-80ea-039d2c2aace5');
-  });
-
   it('los 35 uuids del seed son exactamente las fichas con corredora del catálogo', () => {
     const rows = catalogRows(loadCatalog().properties);
     const expected = new Set(

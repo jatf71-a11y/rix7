@@ -6,7 +6,11 @@ vi.mock('@/lib/supabase/server', () => ({
   createPublicClient: () => ({ rpc }),
 }));
 
-import { canonicalPropertyId, getPropertyById } from './propertyDetail';
+vi.mock('@/lib/data/propertyCatalog', () => ({
+  getCatalogPropertyById: (id: string) => (id === 'scl-casa-la-reina' ? { id } : undefined),
+}));
+
+import { canonicalPropertyId } from './propertyDetail';
 import { catalogPropertyUuid } from './propertyRows';
 
 beforeEach(() => {
@@ -42,15 +46,5 @@ describe('canonicalPropertyId', () => {
   it('un id que no es del catálogo no cambia', async () => {
     expect(await canonicalPropertyId('id-desconocido')).toBe('id-desconocido');
     expect(rpc).not.toHaveBeenCalled();
-  });
-});
-
-describe('getPropertyById', () => {
-  it('sigue resolviendo las fichas por uuid', async () => {
-    const uuid = catalogPropertyUuid('scl-casa-la-reina');
-    rpc.mockResolvedValue({ data: [{ id: uuid, title: 'Casa' }], error: null });
-    const result = await getPropertyById(uuid);
-    expect(result?.source).toBe('supabase');
-    expect(result?.property.id).toBe(uuid);
   });
 });

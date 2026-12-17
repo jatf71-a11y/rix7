@@ -21,10 +21,28 @@ import { redactSecrets, runQuery } from './db-push.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ENV_FILE = path.join(ROOT, '.env.local');
+const CATALOG_QUERY = 'SELECT id, title, price::text AS price, status FROM public.properties;';
 
 function readEnv() {
   const fromFile = existsSync(ENV_FILE) ? readEnvContent(readFileSync(ENV_FILE, 'utf8')) : {};
   return (key) => process.env[key] || fromFile[key] || null;
+}
+
+function supabaseTarget(env) {
+  const urlCheck = classifySupabaseUrl(env('NEXT_PUBLIC_SUPABASE_URL'));
+  const ref = env('SUPABASE_PROJECT_REF') || (urlCheck.ok ? urlCheck.ref : null);
+  const token = env('SUPABASE_ACCESS_TOKEN');
+  return ref && token ? { ref, token } : null;
+}
+
+/** Lee el catálogo y la base. Devuelve `{ error }` o el resultado de `compareCatalog`. */
+async function compareWithDatabase(env, query) {
+  const target = supabaseTarget(env);
+  if (!target) return { error: 'sin token de Supabase' };
+  const rows = catalogRows(loadCatalog().properties);
+  const result = await query({ ...target, query: CATALOG_QUERY });
+  if (!result.ok) return { error: redactSecrets(result.error) };
+  return compareCatalog(rows, result.rows);
 }
 
 /**
@@ -59,27 +77,16 @@ export function compareCatalog(expected, actual) {
  */
 export async function catalogDriftAdvisory({ env = readEnv(), query = runQuery } = {}) {
   try {
-    const urlCheck = classifySupabaseUrl(env('NEXT_PUBLIC_SUPABASE_URL'));
-    const ref = env('SUPABASE_PROJECT_REF') || (urlCheck.ok ? urlCheck.ref : null);
-    const token = env('SUPABASE_ACCESS_TOKEN');
-    if (!ref || !token) {
-      return { warning: null, message: 'Catálogo: sin token de Supabase, no se comparó con la base.' };
+    const result = await compareWithDatabase(env, query);
+    if (result.error) {
+      return { warning: null, message: `Catálogo: no se comparó con la base (${result.error}).` };
     }
-    const rows = catalogRows(loadCatalog().properties);
-    const result = await query({
-      ref,
-      token,
-      query: 'SELECT id, title, price::text AS price, status FROM public.properties;',
-    });
-    if (!result.ok) {
-      return { warning: null, message: 'Catálogo: no se pudo leer la base para comparar.' };
-    }
-    const { missing, changed, total } = compareCatalog(rows, result.rows);
+    const { missing, changed, total } = result;
     if (missing.length || changed.length) {
       return {
         warning:
           `Catálogo: ${missing.length} ficha(s) faltan en la base y ${changed.length} cambiaron respecto al código. ` +
-          'Corré `npm run cargar:catalogo -- --aplicar` si el cambio del catálogo debe llegar a producción.',
+          'Corre `npm run cargar:catalogo -- --aplicar` si el cambio del catálogo debe llegar a producción.',
         message: '',
       };
     }
@@ -94,27 +101,13 @@ export async function catalogDriftAdvisory({ env = readEnv(), query = runQuery }
 
 async function main() {
   const strict = process.argv.includes('--strict');
-  const env = readEnv();
-  const urlCheck = classifySupabaseUrl(env('NEXT_PUBLIC_SUPABASE_URL'));
-  const ref = env('SUPABASE_PROJECT_REF') || (urlCheck.ok ? urlCheck.ref : null);
-  const token = env('SUPABASE_ACCESS_TOKEN');
-  if (!ref || !token) {
-    console.error('✗ `check:catalogo` necesita SUPABASE_ACCESS_TOKEN y NEXT_PUBLIC_SUPABASE_URL (o --ref).');
+  const result = await compareWithDatabase(readEnv(), runQuery);
+  if (result.error) {
+    console.error(`✗ No se pudo comparar el catálogo: ${result.error}.`);
     process.exitCode = strict ? 1 : 0;
     return;
   }
-  const rows = catalogRows(loadCatalog().properties);
-  const result = await runQuery({
-    ref,
-    token,
-    query: 'SELECT id, title, price::text AS price, status FROM public.properties;',
-  });
-  if (!result.ok) {
-    console.error(`✗ No se pudo leer la base: ${redactSecrets(result.error)}`);
-    process.exitCode = strict ? 1 : 0;
-    return;
-  }
-  const { missing, changed, total } = compareCatalog(rows, result.rows);
+  const { missing, changed, total } = result;
   console.log('');
   console.log('== Catálogo del código vs public.properties ==');
   console.log(`  Fichas en el catálogo: ${total}`);
