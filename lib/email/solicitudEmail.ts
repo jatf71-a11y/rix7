@@ -12,33 +12,38 @@
  * datos trae y que un nombre con `<` no rompa el HTML.
  *
  * Reglas:
- * - Solo los tres registros (corredora, inmobiliaria, profesional independiente). Una solicitud de
- *   propietario llega igual al panel y no manda correo, porque no es un alta de
- *   cuenta: es una propiedad que busca corredora.
+ * - Avisa por los cuatro caminos: los registros de corredora, inmobiliaria y
+ *   profesional independiente, y también el pedido de propuestas de un
+ *   propietario. Ese lead es una captación y no puede quedar esperando a que
+ *   alguien abra la sección de Leads.
  * - Todo lo que escribió la persona pasa por `escapeHtml` antes del HTML.
- * - El enlace es al panel, no a la ficha pública: el aviso es para el equipo y
- *   la solicitud no tiene una página pública.
+ * - El enlace es al panel que corresponde: Solicitudes para socios, Leads →
+ *   Propietarios para el pedido de propuestas.
  */
 
 import { escapeHtml } from './alertEmail';
 import {
   SOLICITUD_COVERAGE_LABELS,
+  SOLICITUD_URGENCY_LABELS,
   isSolicitudCoverage,
+  solicitudOperationLabel,
+  solicitudPriceLabel,
+  solicitudPropertyTypeLabel,
   type NormalizedSolicitud,
   type SolicitudKind,
+  type SolicitudUrgency,
 } from '@/lib/data/solicitudes';
 
 /** Título corto del camino, para el asunto del correo. */
-const KIND_SUBJECT: Record<Exclude<SolicitudKind, 'propuestas'>, string> = {
+const KIND_SUBJECT: Record<SolicitudKind, string> = {
+  propuestas: 'Propietario',
   corredora: 'Corredora',
   inmobiliaria: 'Inmobiliaria',
   agente: 'Profesional independiente',
 };
 
-/** Los tres caminos que avisan al equipo; `propuestas` queda fuera. */
-export type NotifiableSolicitud = NormalizedSolicitud & {
-  kind: Exclude<SolicitudKind, 'propuestas'>;
-};
+/** Los cuatro caminos avisan al equipo. */
+export type NotifiableSolicitud = NormalizedSolicitud;
 
 export interface SolicitudEmailInput {
   /** Solicitud ya validada y guardada (sin id/estado: eso lo pone la base). */
@@ -58,6 +63,37 @@ export interface BuiltSolicitudEmail {
 function detailLines(solicitud: NormalizedSolicitud): [string, string][] {
   const { payload } = solicitud;
   const lines: [string, string][] = [];
+
+  if (solicitud.kind === 'propuestas') {
+    lines.push(['Operación', solicitudOperationLabel(payload.operation)]);
+    lines.push(['Tipo', solicitudPropertyTypeLabel(payload.property_type)]);
+    if (payload.rol) lines.push(['ROL', String(payload.rol)]);
+    lines.push(['Ubicación', [payload.commune, payload.region].filter(Boolean).join(', ') || '—']);
+    if (payload.address) lines.push(['Dirección', String(payload.address)]);
+    const price = solicitudPriceLabel(payload.expected_price);
+    if (price) lines.push(['Precio esperado', price]);
+    if (
+      typeof payload.urgency === 'string' &&
+      payload.urgency in SOLICITUD_URGENCY_LABELS
+    ) {
+      lines.push([
+        'Urgencia',
+        SOLICITUD_URGENCY_LABELS[payload.urgency as SolicitudUrgency],
+      ]);
+    }
+    if (typeof payload.bedrooms === 'number') lines.push(['Dormitorios', String(payload.bedrooms)]);
+    if (typeof payload.bathrooms === 'number') lines.push(['Baños', String(payload.bathrooms)]);
+    if (typeof payload.built_area === 'number') {
+      lines.push(['Superficie', `${payload.built_area} m²`]);
+    }
+    if (typeof payload.parking === 'number') {
+      lines.push(['Estacionamientos', String(payload.parking)]);
+    }
+    if (payload.photos_url) lines.push(['Fotos', String(payload.photos_url)]);
+    lines.push(['Correo', solicitud.email]);
+    lines.push(['Teléfono', solicitud.phone]);
+    return lines;
+  }
 
   if (solicitud.company) lines.push(['Empresa', solicitud.company]);
   if (payload.rut) lines.push(['RUT', String(payload.rut)]);
@@ -82,14 +118,21 @@ function detailLines(solicitud: NormalizedSolicitud): [string, string][] {
 }
 
 /**
- * ¿Este camino manda aviso al equipo? La solicitud de propietario también es
- * un alta del formulario, pero no crea una cuenta ni hay que acreditarla.
+ * ¿Este camino manda aviso al equipo? Los cuatro caminos sí: un pedido de
+ * propietario es un lead de captación y tiene que avisar igual que un registro.
  */
 export function notifyOnSolicitud(
   solicitud: NormalizedSolicitud
 ): solicitud is NotifiableSolicitud {
-  return solicitud.kind !== 'propuestas';
+  return SOLICITUD_KINDS_WITH_NOTIFY.includes(solicitud.kind);
 }
+
+const SOLICITUD_KINDS_WITH_NOTIFY: readonly SolicitudKind[] = [
+  'propuestas',
+  'corredora',
+  'inmobiliaria',
+  'agente',
+];
 
 export function buildSolicitudEmail({
   solicitud,
@@ -101,7 +144,10 @@ export function buildSolicitudEmail({
   const who = solicitud.company || solicitud.name;
   const subject = `Nueva solicitud · ${kindLabel} · ${who}`;
   const lines = detailLines(solicitud);
-  const panelUrl = `${siteUrl}/admin/solicitudes`;
+  const panelUrl =
+    solicitud.kind === 'propuestas'
+      ? `${siteUrl}/admin/leads/propietarios`
+      : `${siteUrl}/admin/solicitudes`;
 
   const text = [
     `Entró una solicitud nueva de ${kindLabel.toLowerCase()}.`,
@@ -142,7 +188,8 @@ export function buildSolicitudEmail({
         <div style="font-size:13px;font-weight:800;letter-spacing:.08em;color:#1d4ed8;text-transform:uppercase">Rix7</div>
         <h1 style="margin:8px 0 4px;font-size:20px;color:#0f172a">Nueva solicitud de ${escapeHtml(kindLabel.toLowerCase())}</h1>
         <p style="margin:0;color:#475569;font-size:14px">
-          ${escapeHtml(solicitud.name)} dejó sus datos en el formulario de registro.
+          ${escapeHtml(solicitud.name)} dejó sus datos en el formulario de
+          ${solicitud.kind === 'propuestas' ? 'propietario que pide propuestas' : 'registro'}.
         </p>
       </div>
       <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="padding:8px 24px">
@@ -155,8 +202,8 @@ export function buildSolicitudEmail({
           Revisar en el panel
         </a>
         <p style="margin:16px 0 0;color:#94a3b8;font-size:11px;line-height:1.6">
-          ${id ? `Folio ${escapeHtml(id)}. ` : ''}Este aviso se envía solo por los registros de corredora,
-          inmobiliaria y profesional independiente; las solicitudes de propietario quedan en el panel sin correo.
+          ${id ? `Folio ${escapeHtml(id)}. ` : ''}Este aviso se envía por los registros de corredora,
+          inmobiliaria, profesional independiente y por los pedidos de propietario.
         </p>
       </div>
     </div>

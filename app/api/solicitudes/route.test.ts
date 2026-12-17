@@ -12,6 +12,7 @@ import { NextRequest } from 'next/server';
 
 const {
   createSolicitud,
+  findActivePropuestaByRol,
   getSolicitud,
   listSolicitudes,
   updateSolicitudStatus,
@@ -19,8 +20,10 @@ const {
   sendEmail,
   autopilotSolicitud,
   notifyManualDecision,
+  verifyRolSII,
 } = vi.hoisted(() => ({
   createSolicitud: vi.fn(),
+  findActivePropuestaByRol: vi.fn(),
   getSolicitud: vi.fn(),
   listSolicitudes: vi.fn(),
   updateSolicitudStatus: vi.fn(),
@@ -28,10 +31,12 @@ const {
   sendEmail: vi.fn(),
   autopilotSolicitud: vi.fn(),
   notifyManualDecision: vi.fn(),
+  verifyRolSII: vi.fn(),
 }));
 
 vi.mock('@/lib/data/solicitudesStore', () => ({
   createSolicitud,
+  findActivePropuestaByRol,
   getSolicitud,
   listSolicitudes,
   updateSolicitudStatus,
@@ -43,6 +48,7 @@ vi.mock('@/lib/data/solicitudAutopilot', () => ({
   notifyManualDecision,
   isSocioRegistro: (kind: string) => kind === 'corredora' || kind === 'inmobiliaria' || kind === 'agente',
 }));
+vi.mock('@/lib/data/siiRol', () => ({ verifyRolSII }));
 vi.mock('@/lib/supabase/auth-guard', () => ({ requireAdmin }));
 vi.mock('@/lib/email/sendEmail', () => ({
   sendEmail: (...args: unknown[]) => sendEmail(...args),
@@ -79,6 +85,8 @@ const valida = {
   address: 'Av. Providencia 1234',
   expected_price: '120000000',
   rol: '15234-67',
+  urgency: '3_meses',
+  shareConsent: true,
   message: 'Departamento arrendado hasta marzo.',
 };
 
@@ -106,6 +114,8 @@ beforeEach(async () => {
   updateSolicitudStatus.mockReset();
   requireAdmin.mockReset();
   createSolicitud.mockResolvedValue({ ok: true, id: 's1', persisted: true });
+  findActivePropuestaByRol.mockReset();
+  findActivePropuestaByRol.mockResolvedValue(null);
   getSolicitud.mockReset();
   getSolicitud.mockResolvedValue({
     id: 's1',
@@ -123,6 +133,8 @@ beforeEach(async () => {
   });
   notifyManualDecision.mockReset();
   notifyManualDecision.mockResolvedValue({ sent: true, skipped: false });
+  verifyRolSII.mockReset();
+  verifyRolSII.mockResolvedValue({ status: 'verified' });
   sendEmail.mockReset();
   sendEmail.mockResolvedValue({ sent: true, skipped: false });
   vi.stubEnv('SOLICITUDES_EMAIL_TO', 'equipo@example.cl');
@@ -223,10 +235,57 @@ describe('POST /api/solicitudes', () => {
     await expect(response.json()).resolves.toMatchObject({ success: true, id: 's1' });
   });
 
-  it('una solicitud de propietario no manda aviso al equipo', async () => {
-    await route.POST(post(valida));
+  it('una solicitud de propietario avisa al equipo y le acusa recibo con enlace de estado', async () => {
+    const response = await route.POST(post(valida));
+    expect(response.status).toBe(201);
 
-    expect(sendEmail).not.toHaveBeenCalled();
+    const mails = sendEmail.mock.calls.map(([mail]) => mail as { to: string; subject: string; text: string });
+    const team = mails.find((mail) => mail.to === 'equipo@example.cl');
+    expect(team?.subject).toContain('Propietario');
+    expect(team?.text).toContain('ROL: 15234-67');
+    expect(team?.text).toContain('/admin/leads/propietarios');
+
+    const owner = mails.find((mail) => mail.to === 'ana@example.cl');
+    expect(owner?.subject).toBe('Recibimos tu propiedad en Rix7');
+    expect(owner?.text).toMatch(/\/propietario\/estado\/[A-Za-z0-9_-]+/);
+    expect(owner?.text).toContain('Referencia: s1');
+
+    // En la base queda solo el hash del token, nunca el token en claro.
+    const saved = createSolicitud.mock.calls[0][0] as { payload: Record<string, unknown> };
+    expect(typeof saved.payload.propuestaStatusTokenHash).toBe('string');
+    expect(String(saved.payload.propuestaStatusTokenHash)).toHaveLength(64);
+  });
+
+  it('rechaza un segundo pedido activo para el mismo ROL', async () => {
+    findActivePropuestaByRol.mockResolvedValue({ id: 'existente', kind: 'propuestas' });
+
+    const response = await route.POST(post(valida));
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({ success: false, duplicate: true });
+    expect(createSolicitud).not.toHaveBeenCalled();
+  });
+
+  it('rechaza una región inventada o una comuna de otra región', async () => {
+    const region = await route.POST(post({ ...valida, region: 'Marte' }));
+    const comuna = await route.POST(
+      post({
+        ...valida,
+        region: 'Magallanes y de la Antártica Chilena',
+        commune: 'Providencia',
+      })
+    );
+
+    expect(region.status).toBe(400);
+    expect(comuna.status).toBe(400);
+    expect(createSolicitud).not.toHaveBeenCalled();
+  });
+
+  it('exige la autorización para compartir con corredoras', async () => {
+    const response = await route.POST(post({ ...valida, shareConsent: false }));
+
+    expect(response.status).toBe(400);
+    expect(createSolicitud).not.toHaveBeenCalled();
   });
 
   it('sin destinatario configurado guarda igual y no inventa el envío', async () => {
@@ -267,6 +326,36 @@ describe('POST /api/solicitudes', () => {
     expect(createSolicitud).not.toHaveBeenCalled();
   });
 
+  it('rechaza un ROL que el SII no asocia a la dirección', async () => {
+    verifyRolSII.mockResolvedValue({
+      status: 'mismatch',
+      error: 'El ROL no corresponde a la dirección indicada según el SII.',
+    });
+
+    const response = await route.POST(post(valida));
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({
+      success: false,
+      code: 'rol_sii_mismatch',
+    });
+    expect(verifyRolSII).toHaveBeenCalledWith({
+      rol: '15234-67',
+      address: 'Av. Providencia 1234',
+      comuna: 'Providencia',
+    });
+    expect(createSolicitud).not.toHaveBeenCalled();
+  });
+
+  it('si el SII no responde, la solicitud de propietario igual se guarda', async () => {
+    verifyRolSII.mockResolvedValue({ status: 'unverified', error: 'sin red' });
+
+    const response = await route.POST(post(valida));
+
+    expect(response.status).toBe(201);
+    expect(createSolicitud).toHaveBeenCalledTimes(1);
+  });
+
   it('rechaza una solicitud de propuestas sin precio o sin ROL', async () => {
     const sinPrecio = await route.POST(post({ ...valida, expected_price: '' }));
     const sinRol = await route.POST(post({ ...valida, rol: '' }));
@@ -303,13 +392,13 @@ describe('POST /api/solicitudes', () => {
 
   it('corta la ráfaga de una misma IP con 429', async () => {
     let limitado = 0;
-    for (let i = 0; i < 30; i += 1) {
+    for (let i = 0; i < 45; i += 1) {
       const response = await route.POST(post(valida, '9.9.9.9'));
       if (response.status === 429) limitado += 1;
     }
 
     expect(limitado).toBeGreaterThan(0);
-    expect(createSolicitud.mock.calls.length).toBeLessThan(30);
+    expect(createSolicitud.mock.calls.length).toBeLessThan(45);
   });
 });
 
@@ -467,5 +556,112 @@ describe('PATCH /api/solicitudes', () => {
     const response = await route.PATCH(patch({ id: 's1', status: 'Aceptada' }));
 
     expect(response.status).toBe(500);
+  });
+
+  it('mueve un pedido de propietario a su propia etapa y le avisa por correo', async () => {
+    const propuesta = {
+      id: 'p1',
+      kind: 'propuestas',
+      status: 'Recibida',
+      name: 'Ana Pérez',
+      email: 'ana@example.cl',
+      phone: '+56 9 1234 5678',
+      company: null,
+      message: null,
+      payload: { rol: '15234-67', urgency: '3_meses' },
+      createdAt: '2026-10-21T12:00:00Z',
+    };
+    getSolicitud.mockResolvedValue(propuesta);
+    updateSolicitudStatus.mockResolvedValue({
+      ok: true,
+      found: true,
+      persisted: true,
+      solicitud: {
+        ...propuesta,
+        status: 'En_Revision',
+        payload: {
+          ...propuesta.payload,
+          assignedTo: 'Ana',
+          propuestaNotes: [
+            { text: 'Llamé al propietario.', author: 'equipo@example.cl', at: expect.any(String) },
+          ],
+          propuestaStatusTokenHash: expect.any(String),
+        },
+      },
+    });
+
+    const response = await route.PATCH(
+      patch({ id: 'p1', status: 'En_Revision', note: 'Llamé al propietario.', assignedTo: 'Ana' })
+    );
+
+    expect(response.status).toBe(200);
+    expect(updateSolicitudStatus).toHaveBeenCalledWith(
+      'p1',
+      'En_Revision',
+      expect.objectContaining({
+        assignedTo: 'Ana',
+        propuestaNotes: [expect.objectContaining({ text: 'Llamé al propietario.' })],
+      })
+    );
+
+    const mails = sendEmail.mock.calls.map(([mail]) => mail as { to: string; subject: string; text: string });
+    const owner = mails.find((mail) => mail.to === 'ana@example.cl');
+    expect(owner?.subject).toBe('Tu solicitud en Rix7: En revisión');
+    expect(owner?.text).toMatch(/\/propietario\/estado\//);
+  });
+
+  it('no deja pasar estados de socio a un pedido de propietario', async () => {
+    getSolicitud.mockResolvedValue({
+      id: 'p1',
+      kind: 'propuestas',
+      status: 'Recibida',
+      name: 'Ana',
+      email: 'ana@example.cl',
+      payload: {},
+    });
+
+    const response = await route.PATCH(patch({ id: 'p1', status: 'Operando' }));
+
+    expect(response.status).toBe(400);
+    expect(updateSolicitudStatus).not.toHaveBeenCalled();
+  });
+
+  it('no guarda notas ni responsable en una solicitud de socio', async () => {
+    const response = await route.PATCH(patch({ id: 's1', note: 'nota' }));
+
+    expect(response.status).toBe(400);
+    expect(updateSolicitudStatus).not.toHaveBeenCalled();
+  });
+
+  it('guarda una nota sin cambiar el estado del propietario', async () => {
+    const propuesta = {
+      id: 'p1',
+      kind: 'propuestas',
+      status: 'En_Revision',
+      name: 'Ana',
+      email: 'ana@example.cl',
+      payload: { rol: '15234-67' },
+    };
+    getSolicitud.mockResolvedValue(propuesta);
+    updateSolicitudStatus.mockResolvedValue({
+      ok: true,
+      found: true,
+      persisted: true,
+      solicitud: {
+        ...propuesta,
+        payload: { ...propuesta.payload, propuestaNotes: [{ text: 'Nota', author: 'Equipo Rix7', at: 'x' }] },
+      },
+    });
+
+    const response = await route.PATCH(patch({ id: 'p1', note: 'Nota' }));
+
+    expect(response.status).toBe(200);
+    expect(updateSolicitudStatus).toHaveBeenCalledWith(
+      'p1',
+      'En_Revision',
+      expect.objectContaining({ propuestaNotes: expect.any(Array) })
+    );
+    // Una nota interna no manda correo al propietario.
+    expect(sendEmail).not.toHaveBeenCalled();
   });
 });

@@ -3,7 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Building2, CirclePlus, ArrowLeft, ChevronRight, CreditCard } from 'lucide-react';
+import { Building2, CirclePlus, ArrowLeft, ChevronRight, CreditCard, Target } from 'lucide-react';
 import { PartnerLogo } from '@/components/properties/PartnerLogo';
 import MfaGate from './MfaGate';
 
@@ -30,7 +30,7 @@ export function useSocioBase(): string {
  * Segmentos que ya son pantallas del panel: si el segundo tramo es uno de
  * estos, la URL no lleva slug de socio.
  */
-const PANEL_SEGMENTS = new Set(['publicar', 'cuenta', 'publicaciones']);
+const PANEL_SEGMENTS = new Set(['publicar', 'cuenta', 'publicaciones', 'oportunidades']);
 
 function socioBaseFromPathname(pathname: string): string {
   const segments = pathname.split('/').filter(Boolean);
@@ -43,6 +43,11 @@ const sidebarItems = [
     label: 'Mis publicaciones',
     href: '/socio',
     icon: Building2,
+  },
+  {
+    label: 'Oportunidades',
+    href: '/socio/oportunidades',
+    icon: Target,
   },
   {
     label: 'Publicar propiedad',

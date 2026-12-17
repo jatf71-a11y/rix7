@@ -78,22 +78,56 @@ describe('buildSolicitudEmail', () => {
   });
 });
 
+const PROPUESTAS: NormalizedSolicitud = {
+  kind: 'propuestas',
+  name: 'Ana Pérez',
+  email: 'ana@example.cl',
+  phone: '+56 9 1234 5678',
+  company: null,
+  message: 'Departamento en venta.',
+  consent: true,
+  payload: {
+    operation: 'sale',
+    property_type: 'apartment',
+    region: 'Región Metropolitana de Santiago',
+    commune: 'Providencia',
+    address: 'Av. Providencia 1234',
+    rol: '15234-67',
+    expected_price: 120_000_000,
+    urgency: '3_meses',
+    bedrooms: 3,
+    bathrooms: 2,
+    built_area: 78,
+    parking: 1,
+    photos_url: 'https://drive.google.com/fotos',
+  },
+};
+
 describe('notifyOnSolicitud', () => {
-  it('avisa solo por los tres registros, no por una solicitud de propietario', () => {
+  it('avisa por los tres registros y también por el propietario', () => {
     expect(notifyOnSolicitud(CORREDORA)).toBe(true);
     expect(notifyOnSolicitud({ ...AGENTE, kind: 'inmobiliaria' })).toBe(true);
+    expect(notifyOnSolicitud(PROPUESTAS)).toBe(true);
+  });
+});
 
-    const propuestas: NormalizedSolicitud = {
-      kind: 'propuestas',
-      name: 'Ana Pérez',
-      email: 'ana@example.cl',
-      phone: '+56 9 1234 5678',
-      company: null,
-      message: 'Departamento en venta.',
-      consent: true,
-      payload: {},
-    };
+describe('aviso de propietario', () => {
+  it('arma el aviso con los datos del inmueble y enlaza a Leads → Propietarios', () => {
+    const email = buildSolicitudEmail({
+      solicitud: PROPUESTAS as NotifiableSolicitud,
+      id: 's9',
+      siteUrl: 'https://rix7.cl',
+    });
 
-    expect(notifyOnSolicitud(propuestas)).toBe(false);
+    expect(email.subject).toBe('Nueva solicitud · Propietario · Ana Pérez');
+    expect(email.text).toContain('Operación: Venta');
+    expect(email.text).toContain('Tipo: Departamento');
+    expect(email.text).toContain('ROL: 15234-67');
+    expect(email.text).toContain('Ubicación: Providencia, Región Metropolitana de Santiago');
+    expect(email.text).toContain('Precio esperado: $120.000.000');
+    expect(email.text).toContain('Urgencia: Dentro de 3 meses');
+    expect(email.text).toContain('Dormitorios: 3');
+    expect(email.text).toContain('https://rix7.cl/admin/leads/propietarios');
+    expect(email.html).toContain('https://rix7.cl/admin/leads/propietarios');
   });
 });

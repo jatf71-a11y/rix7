@@ -265,6 +265,13 @@ export const solicitudPostSchema = z
     expected_price: z.unknown().optional(),
     address: z.unknown().optional(),
     rol: z.unknown().optional(),
+    urgency: z.unknown().optional(),
+    bedrooms: z.unknown().optional(),
+    bathrooms: z.unknown().optional(),
+    built_area: z.unknown().optional(),
+    parking: z.unknown().optional(),
+    photos_url: z.unknown().optional(),
+    shareConsent: z.unknown().optional(),
     rut: z.unknown().optional(),
     role: z.unknown().optional(),
     website: z.unknown().optional(),
@@ -283,6 +290,9 @@ export const solicitudPatchSchema = z
   .object({
     id: z.unknown().optional(),
     status: z.unknown().optional(),
+    /** Nota interna y responsable: solo aplican al lead de propietario. */
+    note: z.unknown().optional(),
+    assignedTo: z.unknown().optional(),
   })
   .passthrough();
 

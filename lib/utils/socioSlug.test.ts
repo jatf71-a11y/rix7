@@ -16,6 +16,13 @@ describe('socioSlugFromPath', () => {
     expect(socioSlugFromPath('/')).toBeNull();
   });
 
+  it('no toma las secciones propias del panel como slug de una corredora', () => {
+    expect(socioSlugFromPath('/socio/publicar')).toBeNull();
+    expect(socioSlugFromPath('/socio/cuenta')).toBeNull();
+    expect(socioSlugFromPath('/socio/publicaciones/123')).toBeNull();
+    expect(socioSlugFromPath('/socio/oportunidades')).toBeNull();
+  });
+
   it('un slug escapado se lee como es', () => {
     expect(socioSlugFromPath('/socio/catedral%2Dpropiedades')).toBe('catedral-propiedades');
   });

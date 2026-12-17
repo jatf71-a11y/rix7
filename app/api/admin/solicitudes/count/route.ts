@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 
-import { countSolicitudesNuevas } from '@/lib/data/solicitudesStore';
+import { countPropietariosNuevos, countSolicitudesNuevas } from '@/lib/data/solicitudesStore';
 import { countApplicationsByStatus } from '@/lib/kyb/store';
 import { requireAdmin } from '@/lib/supabase/auth-guard';
 
@@ -28,20 +28,29 @@ export async function GET() {
   const guard = await requireAdmin();
   if (!guard.ok) return guard.response;
 
-  const [solicitudes, altas] = await Promise.all([
+  const [solicitudes, altas, propietarios] = await Promise.all([
     countSolicitudesNuevas(),
     countApplicationsByStatus('Recibida'),
+    countPropietariosNuevos(),
   ]);
 
   return NextResponse.json(
     {
       success: true,
       count: solicitudes.count + altas.count,
-      // La base respalda el número solo si **las dos** fuentes salieron de ella:
+      // Pedidos de propietario sin revisar: es el badge de Leads, separado del
+      // de Solicitudes porque se atienden en otra pantalla.
+      propietarios: propietarios.count,
+      // La base respalda el número solo si **las tres** fuentes salieron de ella:
       // si una es la copia en memoria de desarrollo, el total no sobrevive un
       // reinicio y el panel tiene que poder decirlo.
-      source: solicitudes.source === 'supabase' && altas.source === 'supabase' ? 'supabase' : 'memory',
-      persistent: solicitudes.persistent && altas.persistent,
+      source:
+        solicitudes.source === 'supabase' &&
+        altas.source === 'supabase' &&
+        propietarios.source === 'supabase'
+          ? 'supabase'
+          : 'memory',
+      persistent: solicitudes.persistent && altas.persistent && propietarios.persistent,
     },
     { headers: { 'Cache-Control': 'no-store' } }
   );

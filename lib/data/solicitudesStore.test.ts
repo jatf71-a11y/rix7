@@ -23,8 +23,11 @@ vi.mock('@/lib/supabase/server', () => ({
 }));
 
 import {
+  countPropietariosNuevos,
   countSolicitudesNuevas,
   createSolicitud,
+  findActivePropuestaByRol,
+  findPropuestaByStatusToken,
   listSolicitudes,
   updateSolicitudStatus,
 } from './solicitudesStore';
@@ -43,6 +46,7 @@ const SOLICITUD = {
     commune: 'Providencia',
     expected_price: 120_000_000,
     address: null,
+    rol: '15234-67',
   },
   consent: true as const,
 };
@@ -96,7 +100,7 @@ describe('countSolicitudesNuevas', () => {
     expect(afterReview.count).toBe(before.count);
   });
 
-  it('no cuenta un pedido de propuestas: ese propietario está en leads', async () => {
+  it('no cuenta un pedido de propuestas en el badge de socios', async () => {
     isSupabaseConfigured.mockReturnValue(false);
 
     const before = await countSolicitudesNuevas();
@@ -104,6 +108,42 @@ describe('countSolicitudesNuevas', () => {
     const afterCreate = await countSolicitudesNuevas();
 
     expect(afterCreate.count).toBe(before.count);
+  });
+});
+
+describe('countPropietariosNuevos', () => {
+  it('cuenta los pedidos de propietario en Recibida', async () => {
+    isSupabaseConfigured.mockReturnValue(false);
+
+    const before = await countPropietariosNuevos();
+    await createSolicitud(SOLICITUD);
+    const afterCreate = await countPropietariosNuevos();
+
+    expect(afterCreate.count).toBe(before.count + 1);
+    expect(afterCreate.source).toBe('memory');
+
+    // Al moverlo a otra etapa deja de contar como nuevo.
+    const created = await createSolicitud(SOLICITUD);
+    await updateSolicitudStatus(String(created.id), 'En_Revision');
+    const afterReview = await countPropietariosNuevos();
+    expect(afterReview.count).toBe(afterCreate.count);
+  });
+
+  it('en Supabase usa el conteo head filtrado por tipo propuestas', async () => {
+    const select = vi.fn();
+    const eq = vi.fn();
+    const countChain = { select, eq };
+    sessionFrom.mockReturnValue(countChain);
+    select.mockReturnValue(countChain);
+    eq.mockReturnValue(countChain);
+    // La segunda llamada a eq resuelve la consulta.
+    eq.mockReturnValueOnce(countChain).mockResolvedValueOnce({ count: 2, error: null });
+
+    const result = await countPropietariosNuevos();
+
+    expect(result).toEqual({ count: 2, source: 'supabase', persistent: true });
+    expect(eq).toHaveBeenCalledWith('status', 'Recibida');
+    expect(eq).toHaveBeenCalledWith('kind', 'propuestas');
   });
 });
 
@@ -200,5 +240,60 @@ describe('updateSolicitudStatus', () => {
     expect(solicitudes.find((s) => s.id === created.id)?.status).toBe('En_Evaluacion');
     // El cliente de sesión no se toca cuando no hay Supabase.
     expect(sessionFrom).not.toHaveBeenCalled();
+  });
+
+  it('guarda el payload cuando se pasa (notas, responsable y token)', async () => {
+    chain.maybeSingle.mockResolvedValue({
+      data: {
+        id: 's1',
+        kind: 'propuestas',
+        name: 'Ana Pérez',
+        email: 'ana@example.cl',
+        phone: '+56 9 1234 5678',
+        company: null,
+        message: null,
+        payload: { assignedTo: 'Ana', propuestaNotes: [{ text: 'hola' }] },
+        consent: true,
+        status: 'En_Revision',
+        created_at: '2026-10-21T12:00:00Z',
+      },
+      error: null,
+    });
+
+    const payload = { assignedTo: 'Ana', propuestaNotes: [{ text: 'hola' }] };
+    const result = await updateSolicitudStatus('s1', 'En_Revision', payload);
+
+    expect(result.ok).toBe(true);
+    expect(chain.update).toHaveBeenCalledWith({ status: 'En_Revision', payload });
+  });
+});
+
+describe('búsquedas para el seguimiento del propietario', () => {
+  it('encuentra un pedido activo por ROL y no lo confunde con otro', async () => {
+    isSupabaseConfigured.mockReturnValue(false);
+    const created = await createSolicitud({
+      ...SOLICITUD,
+      payload: { ...SOLICITUD.payload, rol: '77777-77' },
+    });
+
+    const found = await findActivePropuestaByRol(' 77777-77 ');
+    expect(found?.id).toBe(created.id);
+    expect(await findActivePropuestaByRol('88888-88')).toBeNull();
+
+    // Un pedido cerrado ya no bloquea uno nuevo para el mismo ROL.
+    await updateSolicitudStatus(String(created.id), 'Cerrada');
+    expect(await findActivePropuestaByRol('77777-77')).toBeNull();
+  });
+
+  it('encuentra la solicitud por el hash del token de estado', async () => {
+    isSupabaseConfigured.mockReturnValue(false);
+    const created = await createSolicitud({
+      ...SOLICITUD,
+      payload: { ...SOLICITUD.payload, propuestaStatusTokenHash: 'hash-abc' },
+    });
+
+    const found = await findPropuestaByStatusToken('hash-abc');
+    expect(found?.id).toBe(created.id);
+    expect(await findPropuestaByStatusToken('otro')).toBeNull();
   });
 });

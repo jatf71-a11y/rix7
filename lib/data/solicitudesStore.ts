@@ -1,4 +1,5 @@
 import { isServiceRoleConfigured } from '@/lib/supabase/admin';
+import type { KybStatus } from '@/lib/kyb/status';
 import { isSupabaseConfigured } from '@/lib/supabase/config';
 import { SOCIO_SOLICITUD_KINDS } from './socios';
 import {
@@ -7,13 +8,15 @@ import {
   type SolicitudEvaluation,
 } from './solicitudEvaluation';
 import {
+  PROPUESTA_ACTIVE_STATUSES,
   SOLICITUD_COLUMNS,
   rowToSolicitud,
+  type AnySolicitudStatus,
   type NormalizedSolicitud,
   type Solicitud,
   type SolicitudKind,
+  type SolicitudPayload,
   type SolicitudRow,
-  type SolicitudStatus,
 } from './solicitudes';
 
 /**
@@ -171,7 +174,8 @@ export interface SolicitudUpdateResult {
  */
 export async function updateSolicitudStatus(
   id: string,
-  status: SolicitudStatus
+  status: AnySolicitudStatus,
+  payload?: SolicitudPayload
 ): Promise<SolicitudUpdateResult> {
   if (!isSupabaseConfigured()) {
     const solicitudes = readDevSolicitudes();
@@ -180,7 +184,11 @@ export async function updateSolicitudStatus(
       return { ok: false, found: false, persisted: false, error: 'No encontramos esa solicitud.' };
     }
 
-    const updated: Solicitud = { ...solicitudes[index], status };
+    const updated: Solicitud = {
+      ...solicitudes[index],
+      status,
+      ...(payload ? { payload } : {}),
+    };
     solicitudes[index] = updated;
     return { ok: true, found: true, persisted: false, solicitud: updated };
   }
@@ -189,7 +197,7 @@ export async function updateSolicitudStatus(
     const supabase = await sessionClient();
     const { data, error } = await supabase
       .from('solicitudes')
-      .update({ status })
+      .update({ status, ...(payload ? { payload } : {}) })
       .eq('id', id)
       .select(SOLICITUD_COLUMNS)
       .maybeSingle();
@@ -270,6 +278,112 @@ export async function countSolicitudesNuevas(): Promise<SolicitudCountResult> {
     source: 'memory',
     persistent: false,
   };
+}
+
+/**
+ * Cuenta los pedidos de propietario sin revisar, para el badge de Leads.
+ *
+ * Es un contador aparte del de Solicitudes a propósito: los propietarios no
+ * viven en la bandeja de socios y el equipo tiene que ver que entró un lead
+ * nuevo sin abrir la sección a mano.
+ */
+export async function countPropietariosNuevos(): Promise<SolicitudCountResult> {
+  if (isSupabaseConfigured()) {
+    try {
+      const supabase = await sessionClient();
+      const { count, error } = await supabase
+        .from('solicitudes')
+        .select('id', { count: 'exact', head: true })
+        .eq('status', 'Recibida')
+        .eq('kind', 'propuestas');
+
+      if (!error && typeof count === 'number') {
+        return { count, source: 'supabase', persistent: true };
+      }
+    } catch {
+      // Si la base no responde, se cuenta la copia en memoria.
+    }
+  }
+
+  return {
+    count: readDevSolicitudes().filter(
+      (solicitud) => solicitud.kind === 'propuestas' && solicitud.status === 'Recibida'
+    ).length,
+    source: 'memory',
+    persistent: false,
+  };
+}
+
+/**
+ * ¿Ya hay un pedido activo para este ROL? Evita duplicados del mismo inmueble.
+ *
+ * Se lee con la clave de servicio porque el alta es pública y la RLS de
+ * SELECT es solo para admin. Solo cuentan los estados vivos: una solicitud
+ * adjudicada o cerrada no impide que el propietario vuelva a pedir propuestas.
+ */
+export async function findActivePropuestaByRol(rol: string): Promise<Solicitud | null> {
+  const key = rol.trim().toLowerCase();
+  if (!key) return null;
+
+  const eresActiva = (solicitud: Solicitud): boolean =>
+    solicitud.kind === 'propuestas' &&
+    (PROPUESTA_ACTIVE_STATUSES as readonly string[]).includes(solicitud.status) &&
+    typeof solicitud.payload?.rol === 'string' &&
+    solicitud.payload.rol.trim().toLowerCase() === key;
+
+  if (canUseServiceRole()) {
+    try {
+      const supabase = await serviceClient();
+      const { data, error } = await supabase
+        .from('solicitudes')
+        .select(SOLICITUD_COLUMNS)
+        .eq('kind', 'propuestas')
+        .in('status', [...PROPUESTA_ACTIVE_STATUSES])
+        .order('created_at', { ascending: false })
+        .limit(500);
+
+      if (!error && data) {
+        return (data as SolicitudRow[]).map(rowToSolicitud).find(eresActiva) ?? null;
+      }
+    } catch {
+      // Si la comprobación falla, no se bloquea una solicitud legítima.
+    }
+  }
+
+  return readDevSolicitudes().find(eresActiva) ?? null;
+}
+
+/**
+ * Busca un pedido de propietario por el hash de su token de seguimiento.
+ *
+ * El token en claro viaja solo en el correo; en la base queda su SHA-256. La
+ * página pública de estado usa esto para mostrar el avance sin exponer la
+ * solicitud completa.
+ */
+export async function findPropuestaByStatusToken(hash: string): Promise<Solicitud | null> {
+  const matches = (solicitud: Solicitud): boolean =>
+    solicitud.kind === 'propuestas' &&
+    solicitud.payload?.propuestaStatusTokenHash === hash;
+
+  if (canUseServiceRole()) {
+    try {
+      const supabase = await serviceClient();
+      const { data, error } = await supabase
+        .from('solicitudes')
+        .select(SOLICITUD_COLUMNS)
+        .eq('kind', 'propuestas')
+        .order('created_at', { ascending: false })
+        .limit(1000);
+
+      if (!error && data) {
+        return (data as SolicitudRow[]).map(rowToSolicitud).find(matches) ?? null;
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  return readDevSolicitudes().find(matches) ?? null;
 }
 
 /** Listado para el panel, del más reciente al más antiguo. */
@@ -364,7 +478,7 @@ export async function listSolicitudesForReview(limit = 500): Promise<Solicitud[]
 }
 
 export interface SolicitudReviewPatch {
-  status?: SolicitudStatus;
+  status?: KybStatus;
   evaluation?: SolicitudEvaluation;
   /**
    * Hash del token de la ronda vigente; el token en claro nunca se guarda.

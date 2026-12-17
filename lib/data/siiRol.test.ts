@@ -15,7 +15,9 @@ import {
   lookupRolSII,
   parseAddress,
   resetSiiRolCache,
+  rolMatchKey,
   streetTokens,
+  verifyRolSII,
   type FetchLike,
 } from './siiRol';
 
@@ -349,5 +351,63 @@ describe('lookupRolSII', () => {
     await lookupRolSII({ address: 'Providencia 1234', comuna: 'Providencia' }, fetchImpl);
 
     expect(calls.filter((url) => url.includes('listComunas'))).toHaveLength(1);
+  });
+});
+
+describe('verifyRolSII', () => {
+  it('compara ROL con ceros a la izquierda y circunscripción', () => {
+    expect(rolMatchKey('0014-0345')).toBe('14-345');
+    expect(rolMatchKey('13-14-345')).toBe('14-345');
+    expect(rolMatchKey('sin-rol')).toBeNull();
+  });
+
+  it('confirma el ROL cuando el SII lo devuelve para esa dirección', async () => {
+    const { fetchImpl } = fakeSii();
+
+    const result = await verifyRolSII(
+      { rol: '14-345', address: 'Av. Providencia 1234', comuna: 'Providencia' },
+      fetchImpl
+    );
+
+    expect(result).toEqual({ status: 'verified' });
+  });
+
+  it('marca mismatch cuando el SII devuelve otros ROL para la misma dirección', async () => {
+    const { fetchImpl } = fakeSii({ predios: [{ ...ITEM, rol: '14-999' }] });
+
+    const result = await verifyRolSII(
+      { rol: '14-345', address: 'Av. Providencia 1234', comuna: 'Providencia' },
+      fetchImpl
+    );
+
+    expect(result.status).toBe('mismatch');
+    expect(result).toMatchObject({ status: 'mismatch' });
+  });
+
+  it('marca mismatch cuando no hay predios en la dirección', async () => {
+    const { fetchImpl } = fakeSii({ predios: [] });
+
+    const result = await verifyRolSII(
+      { rol: '14-345', address: 'Av. Providencia 1234', comuna: 'Providencia' },
+      fetchImpl
+    );
+
+    expect(result).toMatchObject({ status: 'mismatch' });
+  });
+
+  it('no bloquea cuando el SII falla o falta el número', async () => {
+    const { fetchImpl } = fakeSii({ fail: true });
+
+    const caido = await verifyRolSII(
+      { rol: '14-345', address: 'Av. Providencia 1234', comuna: 'Providencia' },
+      fetchImpl
+    );
+    const sinNumero = await verifyRolSII(
+      { rol: '14-345', address: 'Av. Providencia', comuna: 'Providencia' },
+      fetchImpl
+    );
+
+    expect(caido.status).toBe('unverified');
+    expect(sinNumero.status).toBe('unverified');
   });
 });

@@ -17,6 +17,13 @@
  * base en el borde.
  */
 
+/**
+ * Secciones propias del panel: `/socio/publicar`, `/socio/oportunidades`… no
+ * son el slug de una corredora. Sin esta lista, el middleware tomaba
+ * «oportunidades» como si fuera una empresa y respondía 403 a cualquier socio.
+ */
+const PANEL_SEGMENTS = new Set(['publicar', 'cuenta', 'publicaciones', 'oportunidades']);
+
 /** El slug de `/socio/<slug>` y de sus rutas hijas, o `null` si no es una de ellas. */
 export function socioSlugFromPath(pathname: string): string | null {
   const match = /^\/socio\/([^/]+)(?:\/.*)?$/.exec(pathname);
@@ -28,7 +35,8 @@ export function socioSlugFromPath(pathname: string): string | null {
   } catch {
     // Un `%` suelto no es una URL válida: se usa tal cual y el socio no existirá.
   }
-  return slug || null;
+  if (!slug || PANEL_SEGMENTS.has(slug)) return null;
+  return slug;
 }
 
 export type SlugAccess = 'owner' | 'admin' | 'foreign';

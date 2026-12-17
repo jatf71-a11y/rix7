@@ -4,14 +4,15 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { AlertCircle, Home, Inbox, Loader2, RefreshCw } from 'lucide-react';
 import {
-  SOLICITUD_STATUSES,
-  SOLICITUD_STATUS_LABELS,
+  PROPUESTA_STATUSES,
+  PROPUESTA_STATUS_LABELS,
   solicitudDetails,
+  type PropuestaStatus,
   type Solicitud,
-  type SolicitudStatus,
 } from '@/lib/data/solicitudes';
 import { formatKybDateTime } from '@/lib/kyb/admin';
 import LeadsTabs from '../LeadsTabs';
+import PropietarioLicitacionPanel from '@/components/admin/PropietarioLicitacionPanel';
 
 /**
  * Propietarios que piden propuestas.
@@ -27,12 +28,50 @@ import LeadsTabs from '../LeadsTabs';
  * del guard se ve en la tarjeta en vez de quedar como un estado que nunca se
  * guardó.
  */
+interface PropuestaNote {
+  text: string;
+  author: string;
+  at: string;
+}
+
+function propuestaNotes(solicitud: Solicitud): PropuestaNote[] {
+  const raw = solicitud.payload?.propuestaNotes;
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(
+      (note): note is PropuestaNote =>
+        !!note &&
+        typeof note === 'object' &&
+        typeof (note as PropuestaNote).text === 'string' &&
+        typeof (note as PropuestaNote).author === 'string' &&
+        typeof (note as PropuestaNote).at === 'string'
+    )
+    .map((note) => ({ text: note.text, author: note.author, at: note.at }));
+}
+
+function assignedTo(solicitud: Solicitud): string {
+  return typeof solicitud.payload?.assignedTo === 'string' ? solicitud.payload.assignedTo : '';
+}
+
+/** Enlace de WhatsApp chileno: agrega el 56 si el número viene sin prefijo. */
+function whatsappUrl(phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  const full = digits.startsWith('56')
+    ? digits
+    : digits.length === 9 && digits.startsWith('9')
+      ? `56${digits}`
+      : digits;
+  return `https://wa.me/${full}`;
+}
+
 export default function AdminPropietariosPage() {
   const [solicitudes, setSolicitudes] = useState<Solicitud[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [persistent, setPersistent] = useState<boolean | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [savingNoteId, setSavingNoteId] = useState<string | null>(null);
+  const [savingAssignedId, setSavingAssignedId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<{ id: string; message: string } | null>(null);
 
   const load = useCallback(async () => {
@@ -61,51 +100,62 @@ export default function AdminPropietariosPage() {
     void load();
   }, [load]);
 
-  const changeStatus = useCallback(async (id: string, status: SolicitudStatus) => {
-    setSavingId(id);
+  const applyPatch = useCallback(async (id: string, patch: Record<string, unknown>) => {
     setActionError(null);
 
     try {
       const response = await fetch('/api/solicitudes', {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ id, status }),
+        body: JSON.stringify({ id, ...patch }),
       });
       const body = await response.json().catch(() => null);
 
       if (!response.ok || !body?.solicitud) {
         setActionError({
           id,
-          message: body?.error ?? 'No se pudo cambiar el estado. Intenta de nuevo.',
+          message: body?.error ?? 'No se pudo guardar el cambio. Intenta de nuevo.',
         });
-        return;
+        return false;
       }
 
       setSolicitudes((prev) =>
         prev.map((solicitud) => (solicitud.id === id ? (body.solicitud as Solicitud) : solicitud))
       );
       window.dispatchEvent(new Event('rix7:solicitudes-actualizadas'));
+      return true;
     } catch {
       setActionError({ id, message: 'Sin conexión con el servidor.' });
-    } finally {
-      setSavingId(null);
+      return false;
     }
   }, []);
 
+  const changeStatus = useCallback(
+    async (id: string, status: PropuestaStatus) => {
+      setSavingId(id);
+      try {
+        await applyPatch(id, { status });
+      } finally {
+        setSavingId(null);
+      }
+    },
+    [applyPatch]
+  );
+
   /** Cuántos hay en cada etapa, para el resumen del encabezado. */
   const porEtapa = useMemo(() => {
-    const counts: Record<SolicitudStatus, number> = {
+    const counts: Record<PropuestaStatus, number> = {
       Recibida: 0,
-      En_Evaluacion: 0,
-      Pendiente_Informacion: 0,
-      Aceptada: 0,
-      Calificado: 0,
-      Propuesta_Comercial: 0,
-      Alta: 0,
-      Operando: 0,
+      En_Revision: 0,
+      Publicada: 0,
+      Con_Propuestas: 0,
+      Adjudicada: 0,
+      Cerrada: 0,
       Rechazada: 0,
     };
-    for (const solicitud of solicitudes) counts[solicitud.status] += 1;
+    for (const solicitud of solicitudes) {
+      if (solicitud.status in counts) counts[solicitud.status as PropuestaStatus] += 1;
+    }
     return counts;
   }, [solicitudes]);
 
@@ -200,7 +250,7 @@ export default function AdminPropietariosPage() {
                           Propietario
                         </span>
                         <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                          {SOLICITUD_STATUS_LABELS[solicitud.status]}
+                          {PROPUESTA_STATUS_LABELS[solicitud.status as PropuestaStatus] ?? solicitud.status}
                         </span>
                       </div>
                       <h2 className="mt-1.5 text-sm font-bold text-slate-900">
@@ -222,6 +272,14 @@ export default function AdminPropietariosPage() {
                     <a href={`tel:${solicitud.phone}`} className="block text-slate-500 hover:underline">
                       {solicitud.phone}
                     </a>
+                    <a
+                      href={whatsappUrl(solicitud.phone)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-1 inline-flex text-[11px] font-semibold text-emerald-700 hover:underline"
+                    >
+                      Abrir WhatsApp
+                    </a>
 
                     <div className="mt-2 flex items-center gap-2 sm:justify-end">
                       <label
@@ -235,13 +293,13 @@ export default function AdminPropietariosPage() {
                         value={solicitud.status}
                         disabled={saving}
                         onChange={(event) =>
-                          void changeStatus(solicitud.id, event.target.value as SolicitudStatus)
+                          void changeStatus(solicitud.id, event.target.value as PropuestaStatus)
                         }
                         className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
                       >
-                        {SOLICITUD_STATUSES.map((status) => (
+                        {PROPUESTA_STATUSES.map((status) => (
                           <option key={status} value={status}>
-                            {SOLICITUD_STATUS_LABELS[status]}
+                            {PROPUESTA_STATUS_LABELS[status]}
                           </option>
                         ))}
                       </select>
@@ -276,6 +334,109 @@ export default function AdminPropietariosPage() {
                       </p>
                     </div>
                   )}
+
+                  <form
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      const value = String(new FormData(event.currentTarget).get('assignedTo') ?? '');
+                      setSavingAssignedId(solicitud.id);
+                      void applyPatch(solicitud.id, { assignedTo: value }).finally(() =>
+                        setSavingAssignedId(null)
+                      );
+                    }}
+                    className="flex flex-wrap items-end gap-2 rounded-xl border border-slate-200 px-3 py-2.5 sm:col-span-2"
+                  >
+                    <div className="min-w-[12rem] flex-1">
+                      <label
+                        htmlFor={`responsable-${solicitud.id}`}
+                        className="block text-[10px] font-bold uppercase tracking-wide text-slate-400"
+                      >
+                        Responsable
+                      </label>
+                      <input
+                        key={assignedTo(solicitud)}
+                        id={`responsable-${solicitud.id}`}
+                        name="assignedTo"
+                        type="text"
+                        maxLength={120}
+                        defaultValue={assignedTo(solicitud)}
+                        placeholder="Nombre de quien atiende este lead"
+                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={savingAssignedId === solicitud.id}
+                      className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
+                    >
+                      {savingAssignedId === solicitud.id ? 'Guardando…' : 'Asignar'}
+                    </button>
+                  </form>
+
+                  {['Publicada', 'Con_Propuestas', 'Adjudicada', 'Cerrada'].includes(
+                    solicitud.status
+                  ) && (
+                    <PropietarioLicitacionPanel
+                      solicitudId={solicitud.id}
+                      status={solicitud.status}
+                      onChanged={() => void load()}
+                    />
+                  )}
+
+                  <div className="rounded-xl border border-slate-200 px-3 py-2.5 sm:col-span-2">
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                      Notas internas
+                    </p>
+                    {propuestaNotes(solicitud).length === 0 ? (
+                      <p className="mt-1 text-xs text-slate-400">Sin notas todavía.</p>
+                    ) : (
+                      <ul className="mt-2 space-y-2">
+                        {propuestaNotes(solicitud).map((note, index) => (
+                          <li key={`${note.at}-${index}`} className="rounded-lg bg-slate-50 px-3 py-2">
+                            <p className="whitespace-pre-wrap text-xs leading-relaxed text-slate-700">
+                              {note.text}
+                            </p>
+                            <p className="mt-1 text-[10px] text-slate-400">
+                              {note.author} · {formatKybDateTime(note.at)}
+                            </p>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <form
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        const form = event.currentTarget;
+                        const note = String(new FormData(form).get('note') ?? '').trim();
+                        if (!note) return;
+                        setSavingNoteId(solicitud.id);
+                        void applyPatch(solicitud.id, { note }).then((ok) => {
+                          if (ok) form.reset();
+                        }).finally(() => setSavingNoteId(null));
+                      }}
+                      className="mt-3"
+                    >
+                      <label htmlFor={`nota-${solicitud.id}`} className="sr-only">
+                        Agregar nota interna
+                      </label>
+                      <textarea
+                        id={`nota-${solicitud.id}`}
+                        name="note"
+                        rows={2}
+                        maxLength={2000}
+                        required
+                        placeholder="Ej: Llamé al propietario; pide propuestas antes de fin de mes."
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                      />
+                      <button
+                        type="submit"
+                        disabled={savingNoteId === solicitud.id}
+                        className="mt-2 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-slate-800 disabled:opacity-50"
+                      >
+                        {savingNoteId === solicitud.id ? 'Guardando…' : 'Agregar nota'}
+                      </button>
+                    </form>
+                  </div>
                 </div>
               </li>
             );

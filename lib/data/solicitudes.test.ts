@@ -22,6 +22,8 @@ const PROPUESTAS = {
   expected_price: '120000000',
   address: 'Av. Providencia 1234',
   rol: '15234-67',
+  urgency: '3_meses',
+  shareConsent: true,
   message: 'Departamento arrendado hasta marzo.',
 };
 
@@ -69,8 +71,90 @@ describe('normalizeSolicitud', () => {
         expected_price: 120_000_000,
         address: 'Av. Providencia 1234',
         rol: '15234-67',
+        urgency: '3_meses',
+        shareConsent: true,
       },
     });
+  });
+
+  it('normaliza las características opcionales de la propiedad', () => {
+    const result = normalizeSolicitud({
+      ...PROPUESTAS,
+      bedrooms: '3',
+      bathrooms: '1.5',
+      built_area: 78.5,
+      parking: '1',
+      photos_url: 'https://drive.google.com/fotos',
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.solicitud.payload).toMatchObject({
+      bedrooms: 3,
+      bathrooms: 1.5,
+      built_area: 78.5,
+      parking: 1,
+      photos_url: 'https://drive.google.com/fotos',
+    });
+  });
+
+  it('rechaza características fuera de rango o con formato inválido', () => {
+    expect(normalizeSolicitud({ ...PROPUESTAS, bedrooms: -1 }).ok).toBe(false);
+    expect(normalizeSolicitud({ ...PROPUESTAS, bedrooms: 'dos' }).ok).toBe(false);
+    expect(normalizeSolicitud({ ...PROPUESTAS, bedrooms: 2.5 }).ok).toBe(false);
+    expect(normalizeSolicitud({ ...PROPUESTAS, built_area: 0 }).ok).toBe(false);
+    expect(normalizeSolicitud({ ...PROPUESTAS, photos_url: 'drive.google.com/fotos' }).ok).toBe(
+      false
+    );
+  });
+
+  it('rechaza una región inventada', () => {
+    const result = normalizeSolicitud({ ...PROPUESTAS, region: 'Marte' });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain('región');
+  });
+
+  it('rechaza una comuna que no pertenece a la región', () => {
+    const result = normalizeSolicitud({
+      ...PROPUESTAS,
+      region: 'Magallanes y de la Antártica Chilena',
+      commune: 'Providencia',
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain('comuna');
+  });
+
+  it('guarda la región y la comuna con el nombre canónico del catálogo', () => {
+    const result = normalizeSolicitud({
+      ...PROPUESTAS,
+      region: 'región metropolitana de santiago',
+      commune: 'providencia',
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.solicitud.payload).toMatchObject({
+      region: 'Región Metropolitana de Santiago',
+      commune: 'Providencia',
+    });
+  });
+
+  it('exige la urgencia declarada', () => {
+    const sinUrgencia = normalizeSolicitud({ ...PROPUESTAS, urgency: '' });
+    const inventada = normalizeSolicitud({ ...PROPUESTAS, urgency: 'algún día' });
+
+    expect(sinUrgencia.ok).toBe(false);
+    expect(inventada.ok).toBe(false);
+    if (!sinUrgencia.ok) expect(sinUrgencia.error).toContain('cuándo');
+  });
+
+  it('exige autorización expresa para compartir los datos con corredoras', () => {
+    const result = normalizeSolicitud({ ...PROPUESTAS, shareConsent: false });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain('corredoras verificadas');
   });
 
   it('acepta corredora e inmobiliaria con la empresa como obligatoria', () => {
@@ -335,6 +419,52 @@ describe('rowToSolicitud y detalles', () => {
     expect(solicitudPriceLabel('90000000')).toBeNull();
   });
 
+  it('muestra urgencia, características y autorización cuando están presentes', () => {
+    const solicitud: Solicitud = {
+      id: 's9',
+      kind: 'propuestas',
+      name: 'Ana Pérez',
+      email: 'ana@example.cl',
+      phone: '+56 9 1234 5678',
+      company: null,
+      message: null,
+      payload: {
+        operation: 'rent',
+        property_type: 'house',
+        region: 'Región Metropolitana de Santiago',
+        commune: 'Providencia',
+        expected_price: 900000,
+        address: 'Av. Providencia 1234',
+        rol: '15234-67',
+        urgency: 'inmediata',
+        bedrooms: 3,
+        bathrooms: 2,
+        built_area: 80,
+        parking: 1,
+        photos_url: 'https://drive.google.com/fotos',
+        shareConsent: true,
+      },
+      status: 'Recibida',
+      createdAt: '2026-10-20T12:00:00.000Z',
+    };
+
+    expect(solicitudDetails(solicitud)).toEqual([
+      { label: 'Operación', value: 'Arriendo' },
+      { label: 'Tipo', value: 'Casa' },
+      { label: 'ROL', value: '15234-67' },
+      { label: 'Ubicación', value: 'Providencia, Región Metropolitana de Santiago' },
+      { label: 'Dirección', value: 'Av. Providencia 1234' },
+      { label: 'Precio esperado', value: '$900.000' },
+      { label: 'Urgencia', value: 'Inmediata' },
+      { label: 'Dormitorios', value: '3' },
+      { label: 'Baños', value: '2' },
+      { label: 'Superficie', value: '80 m²' },
+      { label: 'Estacionamientos', value: '1' },
+      { label: 'Fotos', value: 'https://drive.google.com/fotos' },
+      { label: 'Compartir con corredoras', value: 'Autorizado' },
+    ]);
+  });
+
   it('arma el detalle de una empresa con sus campos propios', () => {
     const solicitud: Solicitud = {
       id: 's2',
@@ -448,6 +578,34 @@ describe('normalizeSolicitudPatch', () => {
   it('rechaza un estado que no es del ciclo', () => {
     expect(normalizeSolicitudPatch({ id: 's1', status: 'pagada' })).toMatchObject({ ok: false });
     expect(normalizeSolicitudPatch({ id: 's1' })).toMatchObject({ ok: false });
+  });
+
+  it('acepta los estados propios del propietario', () => {
+    for (const status of ['En_Revision', 'Publicada', 'Con_Propuestas', 'Adjudicada', 'Cerrada']) {
+      expect(normalizeSolicitudPatch({ id: 's1', status })).toMatchObject({ ok: true, status });
+    }
+  });
+
+  it('acepta nota y responsable del lead de propietario', () => {
+    expect(
+      normalizeSolicitudPatch({ id: 's1', note: '  Llamé al propietario.  ', assignedTo: ' Ana ' })
+    ).toEqual({ ok: true, id: 's1', note: 'Llamé al propietario.', assignedTo: 'Ana' });
+  });
+
+  it('limpia el responsable con una cadena vacía o null', () => {
+    expect(normalizeSolicitudPatch({ id: 's1', assignedTo: '' })).toMatchObject({
+      ok: true,
+      assignedTo: null,
+    });
+    expect(normalizeSolicitudPatch({ id: 's1', assignedTo: null })).toMatchObject({
+      ok: true,
+      assignedTo: null,
+    });
+  });
+
+  it('rechaza una nota demasiado larga o de tipo inválido', () => {
+    expect(normalizeSolicitudPatch({ id: 's1', note: 'x'.repeat(2001) }).ok).toBe(false);
+    expect(normalizeSolicitudPatch({ id: 's1', note: 123 }).ok).toBe(false);
   });
 
   it('rechaza un id vacío, demasiado largo o con caracteres raros', () => {

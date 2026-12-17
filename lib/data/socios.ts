@@ -26,7 +26,7 @@
  */
 
 import type { KybApplication } from '@/lib/kyb/types';
-import type { KybStatus } from '@/lib/kyb/status';
+import { isKybStatus, type KybStatus } from '@/lib/kyb/status';
 import { SOLICITUD_REVIEW_KEYS } from '@/lib/data/solicitudEvaluation';
 import type { Solicitud, SolicitudKind } from '@/lib/data/solicitudes';
 
@@ -172,7 +172,9 @@ export function socioFromSolicitud(solicitud: Solicitud): SocioSolicitud {
     // La categoría sale del camino y no de un valor fijo: una corredora que se
     // registró desde «Publicar» es una corredora, no un profesional.
     category: isSocioKind(solicitud.kind) ? solicitud.kind : 'agente',
-    status: solicitud.status,
+    // Un registro de socio siempre está en un estado KYB; los estados de
+    // propietario no llegan acá porque `buildSocios` filtra por `kind`.
+    status: isKybStatus(solicitud.status) ? solicitud.status : 'Recibida',
     name: solicitud.name,
     contactName: solicitud.name,
     email: solicitud.email,

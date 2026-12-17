@@ -137,15 +137,16 @@ export default function AdminShell({
 }) {
   const pathname = usePathname();
   /**
-   * Solicitudes de socios y altas KYB en estado `Recibida` —sin los
-   * propietarios, que se atienden en Leads—: el número del badge de la
-   * navegación.
+   * Solicitudes de socios y altas KYB en estado `Recibida`: el badge de
+   * Solicitudes. Aparte, `propietarios` cuenta los pedidos de propietario sin
+   * revisar para el badge de Leads.
    *
    * `null` es «todavía no se sabe» (mientras carga o si la consulta falla): no
    * se pinta un 0 que mienta. Se vuelve a pedir en cada navegación del panel y
    * cuando la bandeja avisa que cambió un estado.
    */
   const [nuevas, setNuevas] = useState<number | null>(null);
+  const [propietarios, setPropietarios] = useState<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -156,6 +157,7 @@ export default function AdminShell({
         if (!response.ok) return;
         const body = await response.json().catch(() => null);
         if (!cancelled && typeof body?.count === 'number') setNuevas(body.count);
+        if (!cancelled && typeof body?.propietarios === 'number') setPropietarios(body.propietarios);
       } catch {
         // El badge es un extra: sin número, el panel sigue siendo el mismo.
       }
@@ -219,6 +221,7 @@ export default function AdminShell({
                 <span>{item.label}</span>
                 <span className="ml-auto flex items-center gap-1.5">
                   {item.href === '/admin/solicitudes' && <NewRequestsBadge count={nuevas} />}
+                  {item.href === '/admin/leads' && <NewRequestsBadge count={propietarios} />}
                   {isActive && <ChevronRight className="w-3 h-3 text-blue-400" />}
                 </span>
               </Link>
@@ -271,6 +274,9 @@ export default function AdminShell({
                     <span>{item.label}</span>
                     {item.href === '/admin/solicitudes' && (
                       <NewRequestsBadge count={nuevas} compact />
+                    )}
+                    {item.href === '/admin/leads' && (
+                      <NewRequestsBadge count={propietarios} compact />
                     )}
                   </Link>
                 </li>

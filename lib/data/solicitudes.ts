@@ -22,7 +22,12 @@
  */
 
 import { CHILE_REGIONS } from '@/lib/data/chileLocations';
-import { KYB_STATUSES, KYB_STATUS_LABELS, type KybStatus } from '@/lib/kyb/status';
+import {
+  KYB_STATUSES,
+  KYB_STATUS_LABELS,
+  isKybStatus,
+  type KybStatus,
+} from '@/lib/kyb/status';
 import { isValidRol, ROL_MAX_LENGTH } from '@/lib/utils/rol';
 import { normalizeRut } from '@/lib/utils/rut';
 
@@ -63,23 +68,97 @@ export const SOLICITUD_COVERAGE_LABELS: Record<SolicitudCoverage, string> = {
 /** Nombres válidos de región, los mismos del selector del formulario. */
 const SOLICITUD_REGION_NAMES = new Set(CHILE_REGIONS.map((region) => region.name));
 
+/** Minúsculas, sin tildes y sin espacios dobles, para comparar nombres de lugar. */
+function normalizePlaceName(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /**
- * El estado de una solicitud es el del alta de empresas.
+ * Regiones y sus comunas, con nombre tal como lo muestra la ficha y su forma
+ * normalizada para comparar lo que escribió la persona.
+ */
+const REGION_CATALOG = CHILE_REGIONS.map((region) => ({
+  name: region.name,
+  key: normalizePlaceName(region.name),
+  communes: region.communes.map((commune) => ({
+    name: commune.name,
+    key: normalizePlaceName(commune.name),
+  })),
+}));
+
+/**
+ * Estado de las solicitudes de socios (corredora, inmobiliaria, profesional).
  *
- * La bandeja de «Publicar» tenía su propio ciclo —`nueva`, `en_revision`,
- * `contactada`, `cerrada`— y el alta de empresas otro. Dos vocabularios para la
- * misma pregunta («¿en qué quedó esto?») obligaban a traducir de cabeza al
- * pasar de una pantalla a la otra, y a mantener dos listas de etiquetas. Ahora
- * se toma el del alta, que ya es la máquina de estados con transiciones
- * probadas: `lib/kyb/status.ts` es la única fuente y este módulo no la copia.
- *
- * No se importan las transiciones: la bandeja mueve el estado a mano y sin
- * reglas, como antes; el alta es la que las exige porque cada movimiento suyo
- * dispara correos y tokens.
+ * Es el del alta de empresas: `lib/kyb/status.ts` es la única fuente y este
+ * módulo no la copia. La bandeja de socios mueve el estado a mano y sin
+ * reglas; el alta es la que las exige porque cada movimiento suyo dispara
+ * correos y tokens.
  */
 export type SolicitudStatus = KybStatus;
 
 export const SOLICITUD_STATUSES: readonly SolicitudStatus[] = KYB_STATUSES;
+
+/**
+ * Estados propios del propietario que pide propuestas.
+ *
+ * Un pedido de propietario no es el alta de un socio: no se evalúa con el
+ * motor KYB ni pasa por «Calificado», «Propuesta comercial» ni «Alta». Su
+ * recorrido es el de un lead de captación: entró, se revisa, se publica a las
+ * corredoras (cuando exista el flujo de licitación), recibe propuestas, se
+ * adjudica o se cierra.
+ */
+export type PropuestaStatus =
+  | 'Recibida'
+  | 'En_Revision'
+  | 'Publicada'
+  | 'Con_Propuestas'
+  | 'Adjudicada'
+  | 'Cerrada'
+  | 'Rechazada';
+
+export const PROPUESTA_STATUSES: readonly PropuestaStatus[] = [
+  'Recibida',
+  'En_Revision',
+  'Publicada',
+  'Con_Propuestas',
+  'Adjudicada',
+  'Cerrada',
+  'Rechazada',
+];
+
+export const PROPUESTA_STATUS_LABELS: Record<PropuestaStatus, string> = {
+  Recibida: 'Recibida',
+  En_Revision: 'En revisión',
+  Publicada: 'Publicada',
+  Con_Propuestas: 'Con propuestas',
+  Adjudicada: 'Adjudicada',
+  Cerrada: 'Cerrada',
+  Rechazada: 'Rechazada',
+};
+
+/** Estados en los que una solicitud de propietario sigue viva (no duplicar). */
+export const PROPUESTA_ACTIVE_STATUSES: readonly PropuestaStatus[] = [
+  'Recibida',
+  'En_Revision',
+  'Publicada',
+  'Con_Propuestas',
+];
+
+export function isPropuestaStatus(value: unknown): value is PropuestaStatus {
+  return typeof value === 'string' && (PROPUESTA_STATUSES as readonly string[]).includes(value);
+}
+
+/** Estado de cualquier solicitud de «Publicar» (socio o propietario). */
+export type AnySolicitudStatus = SolicitudStatus | PropuestaStatus;
+
+export function isAnySolicitudStatus(value: unknown): value is AnySolicitudStatus {
+  return isKybStatus(value) || isPropuestaStatus(value);
+}
 
 /** Operación de la propiedad que se ofrece a las corredoras. */
 export type SolicitudOperation = 'sale' | 'rent';
@@ -125,6 +204,23 @@ export const SOLICITUD_PROPERTY_TYPE_LABELS: Record<SolicitudPropertyType, strin
 
 export const SOLICITUD_STATUS_LABELS: Record<SolicitudStatus, string> = KYB_STATUS_LABELS;
 
+/** Urgencia declarada por el propietario para vender o arrendar. */
+export type SolicitudUrgency = 'inmediata' | '3_meses' | '6_meses' | 'sin_apuro';
+
+export const SOLICITUD_URGENCIES: readonly SolicitudUrgency[] = [
+  'inmediata',
+  '3_meses',
+  '6_meses',
+  'sin_apuro',
+];
+
+export const SOLICITUD_URGENCY_LABELS: Record<SolicitudUrgency, string> = {
+  inmediata: 'Inmediata',
+  '3_meses': 'Dentro de 3 meses',
+  '6_meses': 'Dentro de 6 meses',
+  sin_apuro: 'Sin apuro',
+};
+
 /** Campos que llegan del navegador. Todos son `unknown` hasta validarlos. */
 export interface SolicitudInput {
   kind?: unknown;
@@ -143,6 +239,17 @@ export interface SolicitudInput {
   address?: unknown;
   /** ROL de propiedad (SII): identifica el inmueble de la solicitud. */
   rol?: unknown;
+  /** Urgencia declarada: inmediata, 3 meses, 6 meses o sin apuro. */
+  urgency?: unknown;
+  /** Características opcionales de la propiedad, útiles para las propuestas. */
+  bedrooms?: unknown;
+  bathrooms?: unknown;
+  built_area?: unknown;
+  parking?: unknown;
+  /** Enlace a fotos de la propiedad (opcional). */
+  photos_url?: unknown;
+  /** Autorización explícita para compartir los datos con corredoras verificadas. */
+  shareConsent?: unknown;
   // Registro de empresa o agente
   rut?: unknown;
   role?: unknown;
@@ -202,7 +309,7 @@ export interface Solicitud {
   company: string | null;
   message: string | null;
   payload: SolicitudPayload;
-  status: SolicitudStatus;
+  status: AnySolicitudStatus;
   createdAt: string;
 }
 
@@ -219,6 +326,7 @@ export const SOLICITUD_LIMITS = {
   commune: 80,
   address: 300,
   rol: ROL_MAX_LENGTH,
+  photos_url: 500,
   website: 300,
   rut: 20,
   role: 80,
@@ -257,28 +365,84 @@ export const SOLICITUD_ID_MAX_LENGTH = 120;
 const SOLICITUD_ID_PATTERN = /^[A-Za-z0-9._-]+$/;
 
 /**
- * Valida el cambio de estado que manda el panel.
+ * Valida el cambio que manda el panel: estado, nota o responsable.
  *
  * Es la puerta de la API, no del formulario: el estado solo puede ser uno de
- * los cuatro del `CHECK` de la tabla y el id solo puede tener forma de id. Un
- * estado inventado se rechaza acá en vez de llegar a Postgres y volver como
- * error de constraint sin explicación.
+ * los del `CHECK` de la tabla (el tipo de solicitud decide cuál lista aplica) y
+ * el id solo puede tener forma de id. La nota y el responsable son del lead de
+ * propietario; se validan acá para no guardar texto sin tope en el `payload`.
  */
+export interface NormalizedSolicitudPatch {
+  id: string;
+  status?: AnySolicitudStatus;
+  /** Nota interna del equipo (nunca se muestra al propietario). */
+  note?: string;
+  /** Responsable del equipo asignado; `null` limpia la asignación. */
+  assignedTo?: string | null;
+}
+
+export const SOLICITUD_NOTE_MAX_LENGTH = 2000;
+export const SOLICITUD_ASSIGNEE_MAX_LENGTH = 120;
+
 export function normalizeSolicitudPatch(input: {
   id?: unknown;
   status?: unknown;
-}): { ok: true; id: string; status: SolicitudStatus } | { ok: false; error: string } {
+  note?: unknown;
+  assignedTo?: unknown;
+}): ({ ok: true } & NormalizedSolicitudPatch) | { ok: false; error: string } {
   const id = text(input.id);
   if (!id) return { ok: false, error: 'Falta la solicitud que se quiere actualizar.' };
   if (id.length > SOLICITUD_ID_MAX_LENGTH || !SOLICITUD_ID_PATTERN.test(id)) {
     return { ok: false, error: 'La solicitud indicada no es válida.' };
   }
 
-  if (!isSolicitudStatus(input.status)) {
-    return { ok: false, error: 'El estado indicado no es válido.' };
+  let status: AnySolicitudStatus | undefined;
+  if (input.status !== undefined && input.status !== null && input.status !== '') {
+    if (!isAnySolicitudStatus(input.status)) {
+      return { ok: false, error: 'El estado indicado no es válido.' };
+    }
+    status = input.status;
   }
 
-  return { ok: true, id, status: input.status };
+  let note: string | undefined;
+  if (input.note !== undefined && input.note !== null) {
+    if (typeof input.note !== 'string') {
+      return { ok: false, error: 'La nota no es válida.' };
+    }
+    const trimmed = input.note.trim();
+    if (trimmed) {
+      if (trimmed.length > SOLICITUD_NOTE_MAX_LENGTH) {
+        return { ok: false, error: `La nota es demasiado larga (máximo ${SOLICITUD_NOTE_MAX_LENGTH} caracteres).` };
+      }
+      note = trimmed;
+    }
+  }
+
+  let assignedTo: string | null | undefined;
+  if (input.assignedTo !== undefined && input.assignedTo !== null) {
+    if (typeof input.assignedTo !== 'string') {
+      return { ok: false, error: 'El responsable no es válido.' };
+    }
+    const trimmed = input.assignedTo.trim();
+    if (trimmed.length > SOLICITUD_ASSIGNEE_MAX_LENGTH) {
+      return { ok: false, error: 'El responsable es demasiado largo.' };
+    }
+    assignedTo = trimmed || null;
+  } else if (input.assignedTo === null) {
+    assignedTo = null;
+  }
+
+  if (status === undefined && note === undefined && assignedTo === undefined) {
+    return { ok: false, error: 'Indica el estado o el cambio que quieres guardar.' };
+  }
+
+  return {
+    ok: true,
+    id,
+    ...(status !== undefined ? { status } : {}),
+    ...(note !== undefined ? { note } : {}),
+    ...(assignedTo !== undefined ? { assignedTo } : {}),
+  };
 }
 
 /** Texto recortado; cualquier cosa que no sea string queda vacía. */
@@ -308,6 +472,27 @@ function requiredText(
   if (valueText.length < min) return { ok: false, error: `${label} es obligatorio.` };
   if (valueText.length > limit) return { ok: false, error: `${label} es demasiado largo.` };
   return { ok: true, value: valueText };
+}
+
+/** Número opcional de una propiedad: vacío es `null`, fuera de rango es error. */
+function optionalNumber(
+  value: unknown,
+  options: { min: number; max: number; integer?: boolean; label: string }
+): { ok: true; value: number | null } | { ok: false; error: string } {
+  if (value === undefined || value === null || value === '') return { ok: true, value: null };
+  if (typeof value !== 'string' && typeof value !== 'number') {
+    return { ok: false, error: `${options.label} no es válido.` };
+  }
+  const raw = typeof value === 'string' ? value.trim() : value;
+  if (raw === '') return { ok: true, value: null };
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < options.min || parsed > options.max) {
+    return { ok: false, error: `${options.label} no es válido.` };
+  }
+  if (options.integer && !Number.isInteger(parsed)) {
+    return { ok: false, error: `${options.label} debe ser un número entero.` };
+  }
+  return { ok: true, value: parsed };
 }
 
 /**
@@ -370,8 +555,28 @@ export function normalizeSolicitud(input: SolicitudInput): SolicitudValidation {
     const region = requiredText(input.region, SOLICITUD_LIMITS.region, 'La región', 2);
     if (!region.ok) return region;
 
+    // La región tiene que ser una de las de Chile y la comuna tiene que
+    // pertenecer a esa región. Antes bastaba con dos letras: «Marte» y
+    // «Providencia, Magallanes» pasaban y el panel quedaba con leads sin zona
+    // válida para asignar corredoras.
+    const regionEntry = REGION_CATALOG.find(
+      (entry) => entry.key === normalizePlaceName(region.value)
+    );
+    if (!regionEntry) {
+      return { ok: false, error: 'Selecciona una región válida de Chile.' };
+    }
+
     const commune = requiredText(input.commune, SOLICITUD_LIMITS.commune, 'La comuna', 2);
     if (!commune.ok) return commune;
+    const communeEntry = regionEntry.communes.find(
+      (entry) => entry.key === normalizePlaceName(commune.value)
+    );
+    if (!communeEntry) {
+      return {
+        ok: false,
+        error: 'La comuna no pertenece a la región seleccionada.',
+      };
+    }
 
     // La dirección es obligatoria y exacta: es lo que permite ubicar el
     // inmueble y asignarle una zona, y sin ella la solicitud no se puede
@@ -414,6 +619,63 @@ export function normalizeSolicitud(input: SolicitudInput): SolicitudValidation {
     }
     expectedPrice = Math.round(parsed);
 
+    // Datos que ayudan a una corredora a evaluar el inmueble y a preparar una
+    // propuesta seria. Los numéricos son opcionales: un propietario puede no
+    // saber los metros exactos y no se le bloquea la solicitud por eso.
+    const urgency = text(input.urgency);
+    if (!(SOLICITUD_URGENCIES as readonly string[]).includes(urgency)) {
+      return { ok: false, error: 'Indica cuándo quieres vender o arrendar la propiedad.' };
+    }
+
+    const bedrooms = optionalNumber(input.bedrooms, {
+      min: 0,
+      max: 50,
+      integer: true,
+      label: 'La cantidad de dormitorios',
+    });
+    if (!bedrooms.ok) return bedrooms;
+
+    const bathrooms = optionalNumber(input.bathrooms, {
+      min: 0,
+      max: 50,
+      label: 'La cantidad de baños',
+    });
+    if (!bathrooms.ok) return bathrooms;
+
+    const builtArea = optionalNumber(input.built_area, {
+      min: 1,
+      max: 1_000_000,
+      label: 'La superficie',
+    });
+    if (!builtArea.ok) return builtArea;
+
+    const parking = optionalNumber(input.parking, {
+      min: 0,
+      max: 100,
+      integer: true,
+      label: 'La cantidad de estacionamientos',
+    });
+    if (!parking.ok) return parking;
+
+    const photosUrl = optionalText(
+      input.photos_url,
+      SOLICITUD_LIMITS.photos_url,
+      'El enlace a fotos'
+    );
+    if (!photosUrl.ok) return photosUrl;
+    if (photosUrl.value && !/^https?:\/\/\S+$/i.test(photosUrl.value)) {
+      return { ok: false, error: 'El enlace a fotos debe empezar con http:// o https://.' };
+    }
+
+    // La landing promete compartir la ficha con corredoras verificadas: eso
+    // exige una autorización explícita, separada de la de Rix7 para contactar.
+    if (input.shareConsent !== true) {
+      return {
+        ok: false,
+        error: 'Debes autorizar que compartamos los datos de tu propiedad con corredoras verificadas.',
+      };
+    }
+
     return {
       ok: true,
       solicitud: {
@@ -426,11 +688,18 @@ export function normalizeSolicitud(input: SolicitudInput): SolicitudValidation {
         payload: {
           operation,
           property_type: propertyType,
-          region: region.value,
-          commune: commune.value,
+          region: regionEntry.name,
+          commune: communeEntry.name,
           expected_price: expectedPrice,
           address: address.value,
           rol: rol.value,
+          urgency,
+          ...(bedrooms.value !== null ? { bedrooms: bedrooms.value } : {}),
+          ...(bathrooms.value !== null ? { bathrooms: bathrooms.value } : {}),
+          ...(builtArea.value !== null ? { built_area: builtArea.value } : {}),
+          ...(parking.value !== null ? { parking: parking.value } : {}),
+          ...(photosUrl.value ? { photos_url: photosUrl.value } : {}),
+          shareConsent: true,
         },
         consent: true,
       },
@@ -558,10 +827,8 @@ export function rowToSolicitud(row: SolicitudRow): Solicitud {
     payload,
     // Una fila con un estado que no está en la lista —de antes de la migración
     // `0028`, que tradujo los viejos— cae en el primero del alta, no en un
-    // valor inventado.
-    status: (SOLICITUD_STATUSES as readonly string[]).includes(row.status)
-      ? (row.status as SolicitudStatus)
-      : 'Recibida',
+    // valor inventado. Los estados de propietario también son válidos.
+    status: isAnySolicitudStatus(row.status) ? row.status : 'Recibida',
     createdAt: row.created_at,
   };
 }
@@ -604,7 +871,7 @@ export function solicitudDetails(solicitud: Solicitud): SolicitudDetail[] {
 
   if (solicitud.kind === 'propuestas') {
     const price = solicitudPriceLabel(payload.expected_price);
-    return [
+    const details: SolicitudDetail[] = [
       { label: 'Operación', value: solicitudOperationLabel(payload.operation) },
       { label: 'Tipo', value: solicitudPropertyTypeLabel(payload.property_type) },
       { label: 'ROL', value: payload.rol ? String(payload.rol) : '—' },
@@ -615,6 +882,33 @@ export function solicitudDetails(solicitud: Solicitud): SolicitudDetail[] {
       ...(payload.address ? [{ label: 'Dirección', value: String(payload.address) }] : []),
       { label: 'Precio esperado', value: price ?? 'A convenir' },
     ];
+
+    if (typeof payload.urgency === 'string' && payload.urgency in SOLICITUD_URGENCY_LABELS) {
+      details.push({
+        label: 'Urgencia',
+        value: SOLICITUD_URGENCY_LABELS[payload.urgency as SolicitudUrgency],
+      });
+    }
+    if (typeof payload.bedrooms === 'number') {
+      details.push({ label: 'Dormitorios', value: String(payload.bedrooms) });
+    }
+    if (typeof payload.bathrooms === 'number') {
+      details.push({ label: 'Baños', value: String(payload.bathrooms) });
+    }
+    if (typeof payload.built_area === 'number') {
+      details.push({ label: 'Superficie', value: `${payload.built_area} m²` });
+    }
+    if (typeof payload.parking === 'number') {
+      details.push({ label: 'Estacionamientos', value: String(payload.parking) });
+    }
+    if (typeof payload.photos_url === 'string' && payload.photos_url) {
+      details.push({ label: 'Fotos', value: payload.photos_url });
+    }
+    if (payload.shareConsent === true) {
+      details.push({ label: 'Compartir con corredoras', value: 'Autorizado' });
+    }
+
+    return details;
   }
 
   // Los registros anteriores al alcance geográfico guardaron región y comuna;

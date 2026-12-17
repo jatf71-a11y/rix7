@@ -412,3 +412,105 @@ export async function lookupRolSII(
     candidates: matched.slice(0, MAX_CANDIDATES).map(({ score: _score, ...candidate }) => candidate),
   };
 }
+
+/**
+ * Clave para comparar un ROL escrito a mano con el que devuelve el SII.
+ *
+ * El SII escribe `14-345` y la persona puede escribir `014-0345` o agregar la
+ * circunscripción (`13-14-345`). Se comparan los dos últimos tramos numéricos con
+ * sus ceros a la izquierda quitados. Un texto sin dos tramos numéricos no se
+ * compara: se trata como no verificable, no como distinto.
+ */
+export function rolMatchKey(rol: string): string | null {
+  const parts = String(rol ?? '')
+    .trim()
+    .toUpperCase()
+    .split(/[-\s.]+/)
+    .filter(Boolean);
+  if (parts.length < 2) return null;
+  const pair = parts.slice(-2).map((part) => part.replace(/^0+(?=\d)/, ''));
+  if (!/^\d+$/.test(pair[0]) || !/^\d+$/.test(pair[1])) return null;
+  return pair.join('-');
+}
+
+export type RolVerification =
+  | { status: 'verified' }
+  | { status: 'mismatch'; error: string }
+  | { status: 'unverified'; error: string };
+
+/**
+ * Valida que el ROL corresponda a un predio de la dirección y comuna.
+ *
+ * Usa la misma búsqueda por dirección de Mapas que `lookupRolSII`. La regla es
+ * deliberadamente prudente:
+ *
+ * - **verified**: el SII devolvió ese ROL para la dirección.
+ * - **mismatch**: el SII respondió y no está ese ROL entre los predios de la
+ *   dirección (o no hay predios en esa dirección). Quien llama puede rechazar.
+ * - **unverified**: no se pudo comprobar (SII caído, comuna con otro nombre o
+ *   dirección sin número). Quien llama decide; la solicitud no se pierde por
+ *   una falla del SII.
+ */
+export async function verifyRolSII(
+  input: { rol: string; address: string; comuna: string },
+  fetchImpl: FetchLike = fetch
+): Promise<RolVerification> {
+  const target = rolMatchKey(input.rol);
+  if (!target) {
+    return {
+      status: 'unverified',
+      error: 'El ROL no tiene forma de manzana-predio para compararlo con el SII.',
+    };
+  }
+
+  const parsed = parseAddress(input.address);
+  if (!parsed) {
+    return { status: 'unverified', error: 'La dirección no tiene número para buscarla en el SII.' };
+  }
+
+  const comuna = String(input.comuna ?? '').trim();
+  if (comuna.length < 2) {
+    return { status: 'unverified', error: 'Falta la comuna para buscar el ROL en el SII.' };
+  }
+
+  const resolved = await resolveComunaCode(fetchImpl, comuna);
+  if (!resolved.ok) {
+    return { status: 'unverified', error: resolved.error };
+  }
+
+  let rows = await queryPredios(fetchImpl, resolved.codigo, comuna, parsed, true);
+  if (rows === null) {
+    return { status: 'unverified', error: 'No se pudo consultar el SII. Intenta de nuevo en unos minutos.' };
+  }
+  if (rows.length === 0 && parsed.unit) {
+    rows = await queryPredios(fetchImpl, resolved.codigo, comuna, parsed, false);
+    if (rows === null) {
+      return { status: 'unverified', error: 'No se pudo consultar el SII. Intenta de nuevo en unos minutos.' };
+    }
+  }
+
+  const tokens = streetTokens(parsed.street);
+  const onAddress: string[] = [];
+  for (const item of rows) {
+    const row = item as MapasPredio;
+    const rol = typeof row.rol === 'string' ? row.rol.trim() : '';
+    const address = typeof row.direccion === 'string' ? cleanAddress(row.direccion) : '';
+    if (!rol) continue;
+    if (addressScore(address, tokens, parsed.number) === 0) continue;
+    const key = rolMatchKey(rol);
+    if (key === target) return { status: 'verified' };
+    if (key) onAddress.push(key);
+  }
+
+  if (onAddress.length === 0) {
+    return {
+      status: 'mismatch',
+      error: `El SII no encontró predios en «${parsed.street} ${parsed.number}» (${comuna}). Revisa la dirección y el ROL.`,
+    };
+  }
+
+  return {
+    status: 'mismatch',
+    error: 'El ROL no corresponde a la dirección indicada según el SII. Revisa el ROL o la dirección.',
+  };
+}

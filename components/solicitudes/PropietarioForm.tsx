@@ -16,6 +16,8 @@ import { CHILE_REGIONS } from '@/lib/data/chileLocations';
 import {
   SOLICITUD_PROPERTY_TYPES,
   SOLICITUD_PROPERTY_TYPE_LABELS,
+  SOLICITUD_URGENCIES,
+  SOLICITUD_URGENCY_LABELS,
 } from '@/lib/data/solicitudes';
 import { isValidRol, ROL_MAX_LENGTH } from '@/lib/utils/rol';
 
@@ -24,9 +26,9 @@ import { isValidRol, ROL_MAX_LENGTH } from '@/lib/utils/rol';
  *
  * No publica una ficha: deja la propiedad y sus datos para que el equipo la
  * revise e invite a corredoras verificadas a competir por representarla. Por eso
- * el formulario pide lo mínimo para asignarla (operación, tipo, ubicación y
- * precio esperado) y no fotos ni características: eso lo completará después la
- * corredora que gane.
+ * el formulario pide lo mínimo para asignarla (operación, tipo, ubicación,
+ * ROL y precio esperado) más urgencia, características opcionales y un link de
+ * fotos. El ROL se contrasta con el SII usando la dirección y la comuna.
  *
  * La solicitud se guarda en `public.solicitudes`; el folio que se muestra al
  * final es el id, para que la persona pueda referenciarla al escribir.
@@ -45,11 +47,19 @@ interface FormState {
   /** ROL de propiedad (SII): identificación obligatoria del inmueble. */
   rol: string;
   expected_price: string;
+  urgency: string;
+  bedrooms: string;
+  bathrooms: string;
+  built_area: string;
+  parking: string;
+  photos_url: string;
   message: string;
   name: string;
   email: string;
   phone: string;
   consent: boolean;
+  /** Autorización expresa para compartir los datos con corredoras verificadas. */
+  shareConsent: boolean;
 }
 
 const INITIAL: FormState = {
@@ -60,11 +70,18 @@ const INITIAL: FormState = {
   address: '',
   rol: '',
   expected_price: '',
+  urgency: '',
+  bedrooms: '',
+  bathrooms: '',
+  built_area: '',
+  parking: '',
+  photos_url: '',
   message: '',
   name: '',
   email: '',
   phone: '',
   consent: false,
+  shareConsent: false,
 };
 
 interface Success {
@@ -107,19 +124,35 @@ export default function PropietarioForm() {
       setError('El precio esperado es obligatorio.');
       return;
     }
+    if (!form.urgency) {
+      setError('Indica cuándo quieres vender o arrendar la propiedad.');
+      return;
+    }
+    if (!form.shareConsent) {
+      setError(
+        'Debes autorizar que compartamos los datos de tu propiedad con corredoras verificadas.'
+      );
+      return;
+    }
 
     setSending(true);
     setError(null);
 
     try {
+      const optionalNumber = (value: string) =>
+        value.trim() !== '' && Number.isFinite(Number(value)) ? Number(value) : undefined;
       const response = await fetch('/api/solicitudes', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           kind: 'propuestas',
           ...form,
-          // El input da cadena; vacío significa «a convenir», no cero.
           expected_price: form.expected_price.trim() ? Number(form.expected_price) : undefined,
+          bedrooms: optionalNumber(form.bedrooms),
+          bathrooms: optionalNumber(form.bathrooms),
+          built_area: optionalNumber(form.built_area),
+          parking: optionalNumber(form.parking),
+          photos_url: form.photos_url.trim() || undefined,
           rol: form.rol.trim(),
           turnstileToken,
         }),
@@ -148,9 +181,9 @@ export default function PropietarioForm() {
         </div>
         <h2 className="mt-5 text-xl font-black text-slate-900">Recibimos tu propiedad</h2>
         <p className="mt-2 text-sm leading-relaxed text-slate-600">
-          Tu solicitud quedó registrada. El equipo de Rix7 la revisará y contactará a
-          corredoras registradas y verificadas para que te envíen sus propuestas y
-          compitan por representarte.
+          Tu solicitud quedó registrada. Te enviamos un correo con el enlace para seguir su
+          estado. El equipo de Rix7 revisará los datos y contactará a corredoras registradas y
+          verificadas para que te envíen sus propuestas y compitan por representarte.
         </p>
 
         {success.id && (
@@ -384,8 +417,116 @@ export default function PropietarioForm() {
               maxLength={ROL_MAX_LENGTH}
             />
             <p className="mt-1.5 text-[11px] text-slate-400">
-              Identificación del inmueble ante el SII. Es obligatoria para identificar la propiedad.
+              Identificación del inmueble ante el SII. La validamos con el SII usando la dirección y la comuna.
             </p>
+          </div>
+
+          <div className="sm:col-span-2">
+            <label htmlFor="urgency" className={labelClass}>
+              ¿Cuándo quieres vender o arrendar?
+            </label>
+            <select
+              id="urgency"
+              value={form.urgency}
+              onChange={(event) => update('urgency', event.target.value)}
+              className={inputClass}
+              required
+            >
+              <option value="">Selecciona una opción</option>
+              {SOLICITUD_URGENCIES.map((urgency) => (
+                <option key={urgency} value={urgency}>
+                  {SOLICITUD_URGENCY_LABELS[urgency]}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="sm:col-span-2">
+            <p className={labelClass}>Características de la propiedad (opcional)</p>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="bedrooms" className="mb-1 block text-[11px] text-slate-500">
+                  Dormitorios
+                </label>
+                <input
+                  id="bedrooms"
+                  type="number"
+                  min={0}
+                  max={50}
+                  step={1}
+                  value={form.bedrooms}
+                  onChange={(event) => update('bedrooms', event.target.value)}
+                  placeholder="Ej: 3"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label htmlFor="bathrooms" className="mb-1 block text-[11px] text-slate-500">
+                  Baños
+                </label>
+                <input
+                  id="bathrooms"
+                  type="number"
+                  min={0}
+                  max={50}
+                  step={0.5}
+                  value={form.bathrooms}
+                  onChange={(event) => update('bathrooms', event.target.value)}
+                  placeholder="Ej: 2"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label htmlFor="built_area" className="mb-1 block text-[11px] text-slate-500">
+                  Superficie construida (m²)
+                </label>
+                <input
+                  id="built_area"
+                  type="number"
+                  min={1}
+                  max={100000}
+                  step="any"
+                  value={form.built_area}
+                  onChange={(event) => update('built_area', event.target.value)}
+                  placeholder="Ej: 75"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label htmlFor="parking" className="mb-1 block text-[11px] text-slate-500">
+                  Estacionamientos
+                </label>
+                <input
+                  id="parking"
+                  type="number"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={form.parking}
+                  onChange={(event) => update('parking', event.target.value)}
+                  placeholder="Ej: 1"
+                  className={inputClass}
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label htmlFor="photos_url" className="mb-1 block text-[11px] text-slate-500">
+                  Enlace a fotos (opcional)
+                </label>
+                <input
+                  id="photos_url"
+                  type="url"
+                  value={form.photos_url}
+                  onChange={(event) => update('photos_url', event.target.value)}
+                  placeholder="https://drive.google.com/…"
+                  className={inputClass}
+                  maxLength={500}
+                />
+                <p className="mt-1 text-[11px] text-slate-400">
+                  Un enlace público a fotos de la propiedad (Drive, Dropbox o similar). No subas
+                  fotos con datos personales visibles.
+                </p>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -491,6 +632,20 @@ export default function PropietarioForm() {
               política de privacidad
             </Link>{' '}
             y autorizo a Rix7 a contactarme por esta solicitud.
+          </span>
+        </label>
+
+        <label className="mt-3 flex items-start gap-2.5 text-xs leading-relaxed text-slate-600">
+          <input
+            type="checkbox"
+            checked={form.shareConsent}
+            onChange={(event) => update('shareConsent', event.target.checked)}
+            className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+            required
+          />
+          <span>
+            Autorizo a Rix7 a compartir los datos de mi propiedad (ubicación, características y
+            mi contacto) con corredoras registradas y verificadas para que me envíen propuestas.
           </span>
         </label>
       </section>

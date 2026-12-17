@@ -186,7 +186,7 @@ export const privacidad: LegalDocument = {
   title: 'Política de Privacidad',
   description:
     'Qué datos recoge Rix7, para qué, cuánto tiempo los guarda, cómo se eliminan y qué pasa con las cookies y servicios de terceros. Ley 19.628.',
-  effectiveDate: '2026-09-28',
+  effectiveDate: '2026-12-17',
   intro: [
     <>
       Esta política explica qué datos personales trata <strong>Rix7</strong>,
@@ -223,6 +223,19 @@ export const privacidad: LegalDocument = {
           una ficha, tu nombre, correo, teléfono (opcional) y mensaje se pasan
           a la corredora o dueño del aviso para que te responda. Ese uso está
           fuera del portal y regido por su propia relación contigo.
+        </>,
+        <>
+          <strong>Solicitudes de propietario:</strong> si ingresas tu propiedad
+          para recibir propuestas, guardamos tu nombre, correo, teléfono, los
+          datos del inmueble (operación, tipo, ROL, dirección, comuna, región,
+          precio esperado, urgencia y características como dormitorios, baños,
+          superficie, estacionamientos y enlace a fotos) y el detalle que
+          escribas. Los usamos para revisar la solicitud, contactarte y
+          presentarte corredoras interesadas. Con tu autorización expresa,
+          compartimos esos datos del inmueble y tu contacto con corredoras
+          registradas y verificadas para que te envíen propuestas. La dirección
+          y el ROL no se muestran en un aviso público mientras no exista un
+          mandato con una corredora.
         </>,
         <>
           <strong>Registro local del dispositivo:</strong> tu nombre e email
@@ -268,10 +281,12 @@ export const privacidad: LegalDocument = {
       body: [
         <>
           Solo con: (a) el publicante del aviso, cuando tú le envías una
-          consulta; (b) proveedores de infraestructura que procesan datos por
-          encargo (hosting Vercel, base de datos Supabase, correos
-          transaccionales), cada uno bajo su acuerdo de tratamiento; (c)
-          autoridades, si la ley lo exige. Nunca se venden ni ceden datos a
+          consulta; (b) las corredoras registradas y verificadas, cuando como
+          propietario autorizas que se compartan los datos de tu solicitud
+          para que te envíen propuestas; (c) proveedores de infraestructura que
+          procesan datos por encargo (hosting Vercel, base de datos Supabase,
+          correos transaccionales), cada uno bajo su acuerdo de tratamiento;
+          (d) autoridades, si la ley lo exige. Nunca se venden ni ceden datos a
           terceros con fines comerciales.
         </>,
       ],
