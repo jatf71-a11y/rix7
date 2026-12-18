@@ -54,8 +54,8 @@ export default function SocioAccessNotice({
       )}
       {!isMissingSession && status === 403 && (
         <p className="text-xs text-slate-400 mb-5">
-          Si ya trabajás con una corredora del portal, pedile al equipo de Rix7 que vincule tu
-          cuenta: se hace desde el panel de administración, en Empresas / Socios.
+          Si tu cuenta ya es de un socio del portal, pedile al equipo de Rix7 que la vincule:
+          se hace desde el panel de administración, en Empresas / Socios.
         </p>
       )}
       {status === 503 && (

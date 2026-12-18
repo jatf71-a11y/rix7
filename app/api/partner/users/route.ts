@@ -6,6 +6,7 @@ import {
   updatePartnerUser,
 } from '@/lib/data/partnerUsers';
 import { requireMember } from '@/lib/supabase/auth-guard';
+import { clientIpFrom, createRateLimiter } from '@/lib/utils/rateLimit';
 
 /**
  * `/api/partner/users` — los usuarios de la cuenta del socio.
@@ -22,8 +23,19 @@ import { requireMember } from '@/lib/supabase/auth-guard';
 
 const NO_STORE = { headers: { 'Cache-Control': 'no-store' } };
 
+const RATE_LIMIT_MAX = 60;
+const RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const rateLimiter = createRateLimiter({ max: RATE_LIMIT_MAX, windowMs: RATE_LIMIT_WINDOW_MS });
+
 // GET /api/partner/users — lista, cupo del plan y titular
-export async function GET() {
+export async function GET(request: NextRequest) {
+  if (rateLimiter.isLimited(clientIpFrom(request.headers))) {
+    return NextResponse.json(
+      { success: false, error: 'Demasiadas solicitudes. Intenta de nuevo en un minuto.' },
+      { status: 429, headers: { 'Retry-After': '60' } }
+    );
+  }
+
   const guard = await requireMember();
   if (!guard.ok) return guard.response;
 
@@ -33,6 +45,13 @@ export async function GET() {
 
 // POST /api/partner/users — invitar a una persona (fila + cuenta + correo)
 export async function POST(request: NextRequest) {
+  if (rateLimiter.isLimited(clientIpFrom(request.headers))) {
+    return NextResponse.json(
+      { success: false, error: 'Demasiadas solicitudes. Intenta de nuevo en un minuto.' },
+      { status: 429, headers: { 'Retry-After': '60' } }
+    );
+  }
+
   const guard = await requireMember();
   if (!guard.ok) return guard.response;
 
@@ -59,6 +78,13 @@ export async function POST(request: NextRequest) {
 
 // PATCH /api/partner/users — cambiar rol, revocar o reactivar
 export async function PATCH(request: NextRequest) {
+  if (rateLimiter.isLimited(clientIpFrom(request.headers))) {
+    return NextResponse.json(
+      { success: false, error: 'Demasiadas solicitudes. Intenta de nuevo en un minuto.' },
+      { status: 429, headers: { 'Retry-After': '60' } }
+    );
+  }
+
   const guard = await requireMember();
   if (!guard.ok) return guard.response;
 

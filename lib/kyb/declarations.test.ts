@@ -55,6 +55,31 @@ describe('normalizeKybApplication · declaraciones', () => {
     const result = normalizeKybApplication({ ...base, hasWebsite: true });
     expect(result.ok).toBe(false);
   });
+
+  it('rechaza un correo corporativo de proveedor personal', () => {
+    const result = normalizeKybApplication({ ...base, companyEmail: 'contacto@gmail.com' });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toMatch(/proveedor personal/i);
+  });
+
+  it('rechaza declarar que el correo personal es de la empresa', () => {
+    const result = normalizeKybApplication({ ...base, hasCompanyEmail: true });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toMatch(/proveedor personal/i);
+  });
+
+  it('acepta un correo de contacto personal con un corporativo de dominio propio', () => {
+    const result = normalizeKybApplication({
+      ...base,
+      hasCompanyEmail: false,
+      companyEmail: 'contacto@catedralpropiedades.cl',
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.application.companyEmail).toBe('contacto@catedralpropiedades.cl');
+  });
 });
 
 describe('toKybPayload · declaraciones', () => {

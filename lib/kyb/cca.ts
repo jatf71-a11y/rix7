@@ -11,7 +11,7 @@
  *
  * La fórmula es la que definió el equipo (`planPricing`):
  *
- *   $CCA = CCA × valor de la UF ÷ 1.000.000 × %CCA
+ *   $CCA = CCA × valor de la UF ÷ 1.000.000 × %CCA ÷ 100
  *
  * El `%CCA` lo fija **Planes** y el monto se factura junto a la mensualidad. El
  * módulo es puro: recibe los precios y la UF ya resueltos y devuelve la cuenta,

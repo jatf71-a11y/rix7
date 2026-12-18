@@ -37,6 +37,8 @@ export interface KybAccessView {
    * factura, para que el socio vea un número y no solo un símbolo.
    */
   ccaExample?: CcaExample | null;
+  /** El trámite es de un profesional independiente, no de una empresa. */
+  isProfessional?: boolean;
 }
 
 export type KybPortalStage = 'questions' | 'proposal' | 'plans' | 'active' | 'evaluating';
@@ -81,17 +83,19 @@ export interface StageCopy {
  * evaluación» no significan lo mismo para quien espera: una acaba de entrar y
  * la otra ya está corriendo.
  */
-export function evaluatingCopy(status: KybStatus): StageCopy {
+export function evaluatingCopy(status: KybStatus, isProfessional = false): StageCopy {
   switch (status) {
     case 'Recibida':
       return {
         title: 'Recibimos tu solicitud',
-        body: 'La verificación es automática y arranca en unos instantes. Te escribimos al correo de la empresa con el resultado.',
+        body: 'La verificación es automática y arranca en unos instantes. Te escribimos al correo de contacto con el resultado.',
       };
     case 'En_Evaluacion':
       return {
-        title: 'Estamos verificando tu empresa',
-        body: 'Revisamos el RUT y el registro comercial, la reputación pública, el sitio web, la coherencia del correo corporativo y el tamaño de la empresa. No necesitas hacer nada por ahora.',
+        title: isProfessional ? 'Estamos verificando tu registro' : 'Estamos verificando tu empresa',
+        body: isProfessional
+          ? 'Revisamos tu RUT, tu correo, tu sitio web si lo tienes, el alcance geográfico y tu teléfono. Un correo personal como Gmail es válido: no necesitas dominio propio. No necesitas hacer nada por ahora.'
+          : 'Revisamos el RUT y el registro comercial, la reputación pública, el sitio web, la coherencia del correo corporativo y el tamaño de la empresa. No necesitas hacer nada por ahora.',
       };
     case 'Pendiente_Informacion':
       return {
@@ -101,28 +105,28 @@ export function evaluatingCopy(status: KybStatus): StageCopy {
     case 'Aceptada':
     case 'Calificado':
       return {
-        title: 'Tu empresa quedó calificada',
-        body: 'La verificación salió bien. Te enviamos al correo de la empresa el enlace para elegir tu plan —básico, profesional o premium— con los precios a la vista; con esa elección armamos la propuesta comercial.',
+        title: isProfessional ? 'Tu registro quedó calificado' : 'Tu empresa quedó calificada',
+        body: 'La verificación salió bien. Te enviamos al correo de contacto el enlace para elegir tu plan —básico, profesional o premium— con los precios a la vista; con esa elección armamos la propuesta comercial.',
       };
     case 'Propuesta_Comercial':
       return {
         title: 'Te enviamos la propuesta',
-        body: 'Tienes el plan y el precio en el correo de la empresa. El enlace de ese correo es el que abre la propuesta para aceptarla.',
+        body: 'Tienes el plan y el precio en el correo de contacto. El enlace de ese correo es el que abre la propuesta para aceptarla.',
       };
     case 'Alta':
       return {
         title: 'Propuesta aceptada: sigue el alta',
-        body: 'Te enviamos al correo de la empresa el enlace para elegir el plan, autorizar el CCA y habilitar el panel. Al terminar, tu cuenta queda operando.',
+        body: 'Te enviamos al correo de contacto el enlace para elegir el plan, autorizar el CCA y habilitar el panel. Al terminar, tu cuenta queda operando.',
       };
     case 'Operando':
       return {
-        title: 'Tu empresa está operando',
-        body: 'El plan quedó registrado y el panel de publicaciones está habilitado. Entra con el correo de la empresa.',
+        title: isProfessional ? 'Tu cuenta está operando' : 'Tu empresa está operando',
+        body: 'El plan quedó registrado y el panel de publicaciones está habilitado. Entra con el correo con el que te registraste.',
       };
     case 'Rechazada':
       return {
         title: 'El alta no prosperó',
-        body: 'Te escribimos al correo de la empresa con el motivo de la decisión. Si crees que hay un error, responde ese correo y lo revisamos.',
+        body: 'Te escribimos al correo de contacto con el motivo de la decisión. Si crees que hay un error, responde ese correo y lo revisamos.',
       };
   }
 }

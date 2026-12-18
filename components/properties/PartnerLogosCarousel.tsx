@@ -91,6 +91,8 @@ export function PartnerLogosCarousel({ partnerCounts = {} }: PartnerLogosCarouse
           setIsPaused(false);
           setHoveredId(null);
         }}
+        onFocus={() => setIsPaused(true)}
+        onBlur={() => setIsPaused(false)}
       >
         {/* Flechas de navegación */}
         <button

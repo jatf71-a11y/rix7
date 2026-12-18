@@ -68,6 +68,7 @@ export async function POST(request: NextRequest) {
       // los precios que el equipo definió en Planes.
       planSummary: result.planSummary ?? null,
       ccaExample,
+      isProfessional: result.isProfessional ?? false,
     },
   });
 }

@@ -32,7 +32,7 @@ import {
 } from '@/lib/email/solicitudApplicantEmail';
 import { SITE_URL } from '@/lib/site';
 import { notifyQualifiedForApplication, resendKybLink } from '@/lib/kyb/onboarding';
-import { assertTransition, type KybStatus } from '@/lib/kyb/status';
+import { assertTransition, isKybStatus, type KybStatus } from '@/lib/kyb/status';
 import { ensureAltaForSolicitud } from './socioAltaBridge';
 import { solicitudAltaId } from './socios';
 import { generateKybToken, hashKybToken, isKybTokenShape, kybTokenExpiry } from '@/lib/kyb/tokens';
@@ -131,7 +131,7 @@ async function applyEvaluation(
   const accepted = evaluation.decision === 'Aceptada';
   const target: KybStatus = accepted ? 'Aceptada' : 'Pendiente_Informacion';
 
-  let status = solicitud.status;
+  let status: KybStatus = isKybStatus(solicitud.status) ? solicitud.status : 'Recibida';
   let evaluatingEmail: AutopilotEmailOutcome | undefined;
   if (status !== 'En_Evaluacion') {
     const step = assertTransition(status, 'En_Evaluacion');
@@ -154,6 +154,7 @@ async function applyEvaluation(
           name: solicitud.name,
           offerLabel: solicitudOfferLabel(solicitud.kind),
           siteUrl: SITE_URL,
+          professional: solicitud.kind === 'agente',
         })
       );
     }
@@ -291,8 +292,9 @@ export async function autopilotSolicitud(
   if (!isSocioRegistro(solicitud.kind)) {
     return { ok: false, code: 'invalid', error: 'Esta solicitud no es un registro de socio.' };
   }
-  if (isTerminal(solicitud.status)) {
-    return { ok: false, code: 'conflict', status: solicitud.status, error: `La solicitud está en «${solicitud.status}» y no se evalúa.` };
+  const currentStatus: KybStatus = isKybStatus(solicitud.status) ? solicitud.status : 'Recibida';
+  if (isTerminal(currentStatus)) {
+    return { ok: false, code: 'conflict', status: currentStatus, error: `La solicitud está en «${currentStatus}» y no se evalúa.` };
   }
 
   const existing = options.existing ?? (await listSolicitudesForReview());
@@ -484,12 +486,13 @@ export async function resendSolicitudLink(id: string): Promise<AutopilotResult> 
     };
   }
 
-  if (solicitud.status !== 'Pendiente_Informacion') {
+  const currentStatus: KybStatus = isKybStatus(solicitud.status) ? solicitud.status : 'Recibida';
+  if (currentStatus !== 'Pendiente_Informacion') {
     return {
       ok: false,
       code: 'conflict',
-      status: solicitud.status,
-      error: `La solicitud está en «${solicitud.status}» y no tiene un enlace pendiente para reenviar.`,
+      status: currentStatus,
+      error: `La solicitud está en «${currentStatus}» y no tiene un enlace pendiente para reenviar.`,
     };
   }
 

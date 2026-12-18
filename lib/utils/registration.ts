@@ -92,6 +92,38 @@ export function firstNameOf(name: string): string {
 }
 
 /**
+ * Campos del registro del dispositivo que faltan en la cuenta y se pueden
+ * copiar al entrar.
+ *
+ * La regla es **la cuenta manda**: solo se proponen los datos que la persona
+ * ya había dejado en este dispositivo y que la cuenta todavía no tiene. Así no
+ * se pisan los datos que la cuenta ya trae (por ejemplo, un teléfono que la
+ * persona corrigió en otro dispositivo) ni se reescribe en cada refresco de
+ * token.
+ *
+ * Se devuelve un objeto vacío cuando no hay nada que migrar: el llamador no
+ * necesita llamar a Supabase en ese caso.
+ */
+export function identityFieldsToAdd(
+  stored: Registration | null,
+  metadata: Record<string, unknown> | null | undefined
+): { full_name?: string; phone?: string } {
+  const meta = metadata || {};
+  const result: { full_name?: string; phone?: string } = {};
+
+  if (stored?.name && typeof stored.name === 'string' && !meta.full_name) {
+    result.full_name = stored.name;
+  }
+
+  if (stored?.phone && typeof stored.phone === 'string') {
+    const phone = normalizeChilePhone(stored.phone) ?? stored.phone.trim();
+    if (phone && !meta.phone) result.phone = phone;
+  }
+
+  return result;
+}
+
+/**
  * Resuelve quién está del otro lado del formulario.
  *
  * La sesión del portal tiene prioridad sobre el registro local; el teléfono del

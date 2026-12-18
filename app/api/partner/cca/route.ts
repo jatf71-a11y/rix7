@@ -1,8 +1,9 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 
 import { readCcaDetermination } from '@/lib/data/ccaDetermination';
 import { readCcaAuthorization, readCcaMovements } from '@/lib/data/ccaLedger';
 import { requireMember } from '@/lib/supabase/auth-guard';
+import { clientIpFrom, createRateLimiter } from '@/lib/utils/rateLimit';
 
 /**
  * `/api/partner/cca` — el CCA del socio, su cuenta corriente y su autorización.
@@ -19,8 +20,19 @@ import { requireMember } from '@/lib/supabase/auth-guard';
 /** Sin caché: cambia con cada publicación y con la UF del día. */
 const NO_STORE = { headers: { 'Cache-Control': 'no-store' } };
 
+const RATE_LIMIT_MAX = 60;
+const RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const rateLimiter = createRateLimiter({ max: RATE_LIMIT_MAX, windowMs: RATE_LIMIT_WINDOW_MS });
+
 // GET /api/partner/cca — determinación, cuenta corriente y fecha de autorización
-export async function GET() {
+export async function GET(request: NextRequest) {
+  if (rateLimiter.isLimited(clientIpFrom(request.headers))) {
+    return NextResponse.json(
+      { success: false, error: 'Demasiadas solicitudes. Intenta de nuevo en un minuto.' },
+      { status: 429, headers: { 'Retry-After': '60' } }
+    );
+  }
+
   const guard = await requireMember();
   if (!guard.ok) return guard.response;
 

@@ -118,7 +118,7 @@ jobs:
       - name: Consultar la salud del despliegue
         id: salud
         env:
-          HEALTH_URL: ${{ vars.HEALTH_URL || 'https://rix7.vercel.app' }}
+          HEALTH_URL: ${{ vars.HEALTH_URL || 'https://rix7.cl' }}
         # `pipefail` para que el paso siga fallando cuando la sonda falla: sin él
         # el estado del paso sería el de `tee`, y el job quedaría verde con la
         # sonda en rojo. Lo que sale por acá es lo que después se pega en el

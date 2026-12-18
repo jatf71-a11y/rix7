@@ -154,7 +154,7 @@ export async function provisionCompanyPanel(
     };
   }
 
-  const partnerId = partnerIdFor(application);
+  let partnerId = partnerIdFor(application);
 
   try {
     const admin = await serviceAdmin();
@@ -171,6 +171,9 @@ export async function provisionCompanyPanel(
         ? application.registrationKind
         : null;
 
+    // Se crea una sola vez: si la ficha ya existe (reintento o reevaluación),
+    // no se sobrescriben los datos que el equipo pudo haber editado. Un upsert
+    // con `ignoreDuplicates` resuelve la carrera sin un bucle.
     const { error: partnerError } = await admin.from('partners').upsert(
       {
         id: partnerId,
@@ -178,14 +181,18 @@ export async function provisionCompanyPanel(
         name: application.legalName,
         ...(partnerKind ? { kind: partnerKind } : {}),
         logo: '',
-        description: `Empresa verificada en el alta automática de Rix7 (${new Date().toISOString().slice(0, 10)}).`,
+        description:
+          (partnerKind === 'agente'
+            ? 'Profesional independiente verificado en Rix7'
+            : 'Empresa verificada en el alta automática de Rix7') +
+          ` (${new Date().toISOString().slice(0, 10)}).`,
         website: application.website,
         color: '#3B82F6',
         contact_phone: application.phone,
         contact_whatsapp: '',
         contact_email: application.email,
       },
-      { onConflict: 'id', ignoreDuplicates: false }
+      { onConflict: 'id', ignoreDuplicates: true }
     );
 
     if (partnerError) {

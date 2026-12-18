@@ -12,6 +12,7 @@ import {
   type ConsentId,
   type ConsentState,
 } from '@/lib/utils/consents';
+import { formatChilePhone, normalizeChilePhone } from '@/lib/utils/phone';
 import { useRegistration } from '@/components/auth/RegistrationProvider';
 import {
   AlertCircle,
@@ -88,6 +89,7 @@ export function RegistrationModal() {
   const [step, setStep] = useState<Step>('form');
   const [sending, setSending] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [emailSent, setEmailSent] = useState(false);
   // Con el buzón local (DEV_EMAIL_OUTBOX=1) el servidor devuelve el id del
@@ -108,12 +110,14 @@ export function RegistrationModal() {
   const consents = useMemo<ConsentState>(() => ({ ...checks }), [checks]);
   const nameOk = name.trim().length > 1;
   const emailOk = EMAIL_RE.test(email.trim());
-  const phoneOk = phone.replace(/\D/g, '').length >= 9;
+  const phoneOk = normalizeChilePhone(phone) !== null;
   const requiredOk = missingRequiredConsents(consents).length === 0;
   const canSubmit = nameOk && emailOk && phoneOk && requiredOk;
 
-  // Al cerrar se vuelve al formulario limpio para la próxima vez, salvo el
-  // nombre y el correo: si la persona ya los escribió, no se los borramos.
+  // Al cerrar se vuelve al formulario limpio para la próxima vez. Solo se
+  // conservan nombre y correo; las autorizaciones opcionales, el teléfono y el
+  // token anti-bot se limpian siempre: una casilla que la persona marcó antes
+  // no puede llegar premarcada a un registro nuevo.
   useEffect(() => {
     if (isSignupOpen) return;
     setStep('form');
@@ -122,6 +126,10 @@ export function RegistrationModal() {
     setEmailSent(false);
     setOutboxId(null);
     setStoredFailed(false);
+    setPhone('');
+    setChecks({ ...EMPTY_CONSENTS });
+    setTurnstileToken('');
+    setTurnstileResetKey((key) => key + 1);
   }, [isSignupOpen]);
 
   // Escape cierra, y el foco arranca en el primer campo (no en el encabezado).
@@ -241,10 +249,12 @@ export function RegistrationModal() {
       setErrorMsg('Revisa tu correo: no tiene un formato válido.');
       return;
     }
-    if (!phoneOk) {
-      setErrorMsg('Revisa tu teléfono: debe tener al menos 9 dígitos.');
+    const phoneE164 = normalizeChilePhone(phone);
+    if (!phoneE164) {
+      setErrorMsg('Revisa tu teléfono: debe ser un número chileno válido (ej: +56 9 1234 5678).');
       return;
     }
+    const canonicalPhone = formatChilePhone(phoneE164);
     const missing = missingRequiredConsents(consents);
     if (missing.length > 0) {
       setErrorMsg(`Falta autorizar: ${missing.map((c) => c.title.toLowerCase()).join(' y ')}.`);
@@ -252,7 +262,6 @@ export function RegistrationModal() {
     }
 
     setSending(true);
-    save({ name: name.trim(), email: email.trim(), phone });
 
     try {
       const response = await fetch('/api/registro', {
@@ -261,26 +270,38 @@ export function RegistrationModal() {
         body: JSON.stringify({
           name: name.trim(),
           email: email.trim(),
-          phone,
+          phone: canonicalPhone,
           consents,
           turnstileToken,
         }),
       });
       const result = await response.json().catch(() => null);
-      setEmailSent(Boolean(result?.success && result?.email?.sent));
+
+      // Si el servidor rechazó el alta (validación, anti-bot, límite de intentos
+      // o base de datos), se dice el motivo y se queda en el formulario para
+      // reintentar. Solo con el alta guardada se pasa a «listo».
+      if (!response.ok || !result?.success) {
+        setErrorMsg(
+          result?.error ?? 'No se pudo guardar tu registro. Revisa los datos e intenta de nuevo.'
+        );
+        setTurnstileToken('');
+        setTurnstileResetKey((key) => key + 1);
+        return;
+      }
+
+      save({ name: name.trim(), email: email.trim(), phone: canonicalPhone });
+      setEmailSent(Boolean(result?.email?.sent));
       setOutboxId(
         typeof result?.email?.outboxId === 'string' ? (result.email.outboxId as string) : null
       );
       setStoredFailed(result?.stored?.saved !== true);
+      setStep('done');
     } catch {
-      // Sin red la identidad ya quedó guardada: la bienvenida se pierde y las
-      // autorizaciones no llegaron al servidor. Las dos cosas se dicen.
-      setEmailSent(false);
-      setOutboxId(null);
-      setStoredFailed(true);
+      setErrorMsg('No pudimos conectar con el servidor. Revisa tu conexión e intenta de nuevo.');
+      setTurnstileToken('');
+      setTurnstileResetKey((key) => key + 1);
     } finally {
       setSending(false);
-      setStep('done');
     }
   };
 
@@ -308,7 +329,7 @@ export function RegistrationModal() {
             </h2>
             <p className="text-xs text-slate-300 mt-0.5">
               {step === 'done'
-                ? 'Guarda tus búsquedas, marca favoritos y contacta corredoras sin repetir tus datos.'
+                ? 'Guarda tus favoritos en este dispositivo y contacta corredoras sin repetir tus datos. Para guardar búsquedas, entra a tu cuenta.'
                 : 'Gratis, sin contraseñas. Solo tus datos de contacto y las autorizaciones de siempre.'}
             </p>
           </div>
@@ -329,7 +350,7 @@ export function RegistrationModal() {
               <div className="flex items-start gap-3 p-4 rounded-xl bg-emerald-50 border border-emerald-100">
                 <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
                 <div className="text-sm text-emerald-800">
-                  <p className="font-semibold">Te reconoceremos en todo el portal.</p>
+                  <p className="font-semibold">Te reconoceremos en este dispositivo.</p>
                   <p className="mt-1 text-emerald-700">
                     {emailSent ? (
                       <>
@@ -354,9 +375,9 @@ export function RegistrationModal() {
                       No pudimos dejar constancia de tus autorizaciones
                     </p>
                     <p className="mt-1 text-amber-700">
-                      Tus datos quedaron guardados en este dispositivo y te reconoceremos igual en
-                      todo el portal, pero lo que autorizaste no llegó a nuestro registro. Si
-                      quieres que quede registrado, vuelve a enviar el formulario en un momento.
+                      Tus datos quedaron guardados en este dispositivo, pero lo que autorizaste
+                      no llegó a nuestro registro. Si quieres que quede registrado, vuelve a
+                      enviar el formulario en un momento.
                     </p>
                   </div>
                 </div>
@@ -607,7 +628,7 @@ export function RegistrationModal() {
               )}
 
               <div className="space-y-3 pt-1">
-                <TurnstileWidget onToken={setTurnstileToken} />
+                <TurnstileWidget onToken={setTurnstileToken} resetSignal={turnstileResetKey} />
 
                 <button
                   type="submit"
@@ -620,7 +641,8 @@ export function RegistrationModal() {
 
                 <p className="text-[11px] text-slate-500 text-center leading-relaxed">
                   Las casillas marcadas como obligatorias son necesarias para crear el registro.
-                  Las opcionales puedes cambiarlas cuando quieras desde tus datos.
+                  Si quieres cambiar tus autorizaciones o pedir la baja, escríbenos o responde el
+                  correo que te enviamos.
                 </p>
               </div>
             </form>

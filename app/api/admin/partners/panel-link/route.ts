@@ -50,7 +50,12 @@ export async function POST(request: Request) {
   }
 
   const panelUrl = `${SITE_URL}/socio/${partner.slug || partner.id}`;
-  const email = buildPanelLinkEmail({ companyName: partner.name, panelUrl, siteUrl: SITE_URL });
+  const email = buildPanelLinkEmail({
+    companyName: partner.name,
+    panelUrl,
+    siteUrl: SITE_URL,
+    professional: partner.kind === 'agente',
+  });
   const result = await sendEmail({ to, template: 'panel_link', ...email });
 
   if (result.skipped) {

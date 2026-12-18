@@ -6,7 +6,6 @@ import {
   AlertCircle,
   ArrowLeft,
   Building2,
-  CheckCircle2,
   Loader2,
   MailQuestion,
   Send,
@@ -15,7 +14,8 @@ import {
 } from 'lucide-react';
 import { CHILE_REGIONS } from '@/lib/data/chileLocations';
 import { KYB_STATUS_LABELS, type KybQuestion, type KybStatus } from '@/lib/kyb/status';
-import { toKybPayload, usesKybFlow } from '@/lib/kyb/registration';
+import { toKybPayload } from '@/lib/kyb/registration';
+import { emailDomain, isFreeEmailDomain } from '@/lib/kyb/application';
 import { formatRutInput, normalizeRut } from '@/lib/utils/rut';
 import { formatChilePhone, formatPhoneInput, normalizeChilePhone } from '@/lib/utils/phone';
 import { TurnstileWidget } from '@/components/security/TurnstileWidget';
@@ -26,12 +26,11 @@ import { TurnstileWidget } from '@/components/security/TurnstileWidget';
  * independiente.
  *
  * Los tres caminos comparten la base —contacto, ubicación y cómo saber quién es
- * quien escribe— pero no piden lo mismo: una empresa acredita su operación y su
- * cargo; un profesional independiente trabaja por cuenta propia, no factura y emite boleta de
- * honorarios con su RUT de persona natural, así que no hay razón social que
- * pedirle. El formulario definitivo de cada camino se va a definir después;
- * por eso hoy guarda un **registro inicial** con lo mínimo para contactar y
- * revisar, y manda `kind` para que la API y el panel separen los tres.
+ * quien escribe— y los tres van al alta KYB evaluada. Una empresa acredita su
+ * operación y su cargo; un profesional independiente trabaja por cuenta propia
+ * y emite boleta de honorarios con su RUT de persona natural, así que no hay
+ * razón social que pedirle. El formulario manda `kind` para que la API, el motor
+ * y el panel separen los tres perfiles.
  *
  * Lo que no se hace acá: prometer que quien se registra ya quedó habilitado. El
  * texto de éxito habla de revisión y acreditación, no de publicación inmediata.
@@ -59,9 +58,6 @@ interface KindCopy {
   contactTitle: string;
   contactBody: string;
   messagePlaceholder: string;
-  successTitle: string;
-  successBody: string;
-  steps: [string, string][];
 }
 
 const COPY: Record<RegistrationKind, KindCopy> = {
@@ -76,14 +72,6 @@ const COPY: Record<RegistrationKind, KindCopy> = {
     contactTitle: 'Quién nos contacta',
     contactBody: 'Una persona de la empresa que pueda responder por el registro.',
     messagePlaceholder: 'Ej: corredora con foco en departamentos en Providencia, 4 corredores.',
-    successTitle: 'Recibimos el registro de tu corredora',
-    successBody:
-      'Vamos a revisar los datos de la empresa y te contactaremos para completar la acreditación. Una vez verificada, tu corredora podrá publicar stock en Rix7.',
-    steps: [
-      ['Revisamos la empresa', 'Comprobamos los datos de la corredora y de quien la representa.'],
-      ['Acreditamos la operación', 'Te pedimos los documentos que respaldan la corredora.'],
-      ['Habilitamos el acceso', 'Creamos el vínculo de la cuenta con la corredora y su panel.'],
-    ],
   },
   inmobiliaria: {
     icon: Building2,
@@ -96,14 +84,6 @@ const COPY: Record<RegistrationKind, KindCopy> = {
     contactTitle: 'Quién nos contacta',
     contactBody: 'Una persona de la empresa que pueda responder por el registro.',
     messagePlaceholder: 'Ej: inmobiliaria con dos proyectos en Ñuñoa y stock en arriendo.',
-    successTitle: 'Recibimos el registro de tu inmobiliaria',
-    successBody:
-      'Vamos a revisar los datos de la empresa y te contactaremos para definir el perfil y el stock que publicará. Después de la acreditación, la inmobiliaria tendrá su espacio en Rix7.',
-    steps: [
-      ['Revisamos la empresa', 'Comprobamos la inmobiliaria y el tipo de stock que administra.'],
-      ['Definimos el perfil', 'Acordamos proyectos, propiedades y datos públicos de la empresa.'],
-      ['Habilitamos el acceso', 'Creamos la cuenta y el vínculo con el panel de publicación.'],
-    ],
   },
   agente: {
     icon: UserRound,
@@ -115,17 +95,9 @@ const COPY: Record<RegistrationKind, KindCopy> = {
     rutPlaceholder: '12.345.678-5',
     websitePlaceholder: 'https://tusitio.cl',
     contactTitle: 'Tus datos de contacto',
-    contactBody: 'Con estos te contactamos para revisar el registro.',
+    contactBody: 'Con estos verificamos tu registro y te contactamos si hace falta.',
     messagePlaceholder:
       'Ej: profesional independiente en Ñuñoa y Providencia, 6 años en el mercado.',
-    successTitle: 'Recibimos tu registro como profesional independiente',
-    successBody:
-      'Vamos a revisar tus datos y te contactaremos para completar la acreditación. Una vez verificado, podrás publicar tu stock en Rix7 desde tu cuenta.',
-    steps: [
-      ['Revisamos tus datos', 'Confirmamos tu RUT y cómo operas hoy.'],
-      ['Definimos tu perfil público', 'Tu nombre, tu zona de trabajo y cómo te contactan.'],
-      ['Habilitamos tu acceso', 'Creamos tu cuenta con su panel de publicaciones.'],
-    ],
   },
 };
 
@@ -179,29 +151,24 @@ const INITIAL: FormState = {
   consent: false,
 };
 
-/**
- * Resultado del envío.
- *
- * Una empresa recibe la **evaluación** (estado, y las preguntas si quedaron
- * puntos por aclarar); un profesional independiente recibe la confirmación del
- * contacto, porque su
- * registro no pasa por el motor.
- */
 /** Registro previo con el mismo RUT o correo, si lo hubo. */
 type Duplicate = { field: 'rut' | 'email' };
 
-type Success =
-  | { mode: 'solicitud'; id: string | null; persisted: boolean; duplicate: Duplicate | null }
-  | {
-      mode: 'kyb';
-      id: string | null;
-      status: KybStatus;
-      questions: KybQuestion[];
-      persisted: boolean;
-      /** El acuse no salió: no se puede prometer un correo que no existe. */
-      emailSkipped: boolean;
-      duplicate: Duplicate | null;
-    };
+/**
+ * Resultado del envío.
+ *
+ * Los tres perfiles reciben la **evaluación** (estado, y las preguntas si
+ * quedaron puntos por aclarar).
+ */
+type Success = {
+  id: string | null;
+  status: KybStatus;
+  questions: KybQuestion[];
+  persisted: boolean;
+  /** El acuse no salió: no se puede prometer un correo que no existe. */
+  emailSkipped: boolean;
+  duplicate: Duplicate | null;
+};
 
 export default function RegistrationForm({ kind }: { kind: RegistrationKind }) {
   const copy = COPY[kind];
@@ -214,6 +181,7 @@ export default function RegistrationForm({ kind }: { kind: RegistrationKind }) {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<Success | null>(null);
   const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
   // El RUT se valida también acá y no solo en el servidor: un dígito verificador
   // mal escrito se descubre al enviar, con el formulario entero lleno. Mientras
@@ -259,14 +227,33 @@ export default function RegistrationForm({ kind }: { kind: RegistrationKind }) {
 
     // Las dos preguntas del registro de empresas no se pueden saltar: son la
     // diferencia entre «no tiene sitio» y «no lo llenó», y de eso depende que la
-    // evaluación sepa que se trata de un socio más básico.
-    if (usesKybFlow(kind)) {
+    // evaluación sepa que se trata de un socio más básico. En un profesional
+    // independiente son opcionales y su Gmail es un correo válido.
+    if (asksCompany) {
       if (!form.hasWebsite) {
         setError('Indica si la empresa tiene sitio web. Si todavía no tiene, elige «No tiene sitio».');
         return;
       }
       if (!form.hasCompanyEmail) {
         setError('Indica si el correo de contacto es de la empresa o personal.');
+        return;
+      }
+      // El filtro se aplica al instante: un proveedor personal no pasa como
+      // correo corporativo. Si el contacto es personal, el campo «Correo de la
+      // empresa» guarda el de dominio propio.
+      if (form.hasCompanyEmail === 'si' && isFreeEmailDomain(emailDomain(form.email.trim()))) {
+        setError(
+          'El correo de contacto es de un proveedor personal. Si la empresa tiene correo propio, elige «No, es un correo personal» y escríbelo en «Correo de la empresa».'
+        );
+        return;
+      }
+      if (
+        form.companyEmail.trim() &&
+        isFreeEmailDomain(emailDomain(form.companyEmail.trim()))
+      ) {
+        setError(
+          'El correo de la empresa no puede ser de un proveedor personal (Gmail, Hotmail, etc.).'
+        );
         return;
       }
     }
@@ -284,85 +271,63 @@ export default function RegistrationForm({ kind }: { kind: RegistrationKind }) {
 
     setSending(true);
 
-    // Una empresa va al alta evaluada; un independiente, al registro de contactos.
-    const kyb = usesKybFlow(kind);
-
+    // Los tres registros de socio van al alta evaluada por el mismo motor.
     try {
-      const response = await fetch(kyb ? '/api/kyb' : '/api/solicitudes', {
+      const response = await fetch('/api/kyb', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(
-          kyb
-            ? {
-                ...toKybPayload(
-                  {
-                    ...form,
-                    rut,
-                    phone,
-                    hasWebsite: form.hasWebsite === 'si',
-                    hasCompanyEmail: form.hasCompanyEmail === 'si',
-                  },
-                  kind
-                ),
-                turnstileToken,
-              }
-            : {
-                kind,
-                ...form,
-                rut,
-                phone,
-                // `''` es «no respondió»; se manda `null` para que el servidor
-                // no lo lea como un «no tengo» que el profesional no dijo.
-                hasWebsite: form.hasWebsite === '' ? null : form.hasWebsite === 'si',
-                hasCompanyEmail:
-                  form.hasCompanyEmail === '' ? null : form.hasCompanyEmail === 'si',
-                turnstileToken,
-              }
-        ),
+        body: JSON.stringify({
+          ...toKybPayload(
+            {
+              ...form,
+              rut,
+              phone,
+              hasWebsite: form.hasWebsite === '' ? undefined : form.hasWebsite === 'si',
+              hasCompanyEmail:
+                form.hasCompanyEmail === '' ? undefined : form.hasCompanyEmail === 'si',
+            },
+            kind
+          ),
+          turnstileToken,
+        }),
       });
       const body = await response.json().catch(() => null);
 
       if (!response.ok) {
         setError(body?.error ?? 'No se pudo enviar el registro. Revisa los datos e intenta de nuevo.');
+        // El token anti-bot ya se consumió: se pide uno nuevo para el reintento.
+        setTurnstileToken('');
+        setTurnstileResetKey((key) => key + 1);
         return;
       }
 
-      if (kyb) {
-        setSuccess({
-          mode: 'kyb',
-          id: body?.data?.id ?? null,
-          status: body?.data?.status ?? 'Recibida',
-          questions: Array.isArray(body?.data?.questions) ? body.data.questions : [],
-          persisted: body?.persistent !== false,
-          emailSkipped: body?.email?.skipped === true,
-          duplicate: body?.data?.duplicate ?? null,
-        });
-      } else {
-        setSuccess({
-          mode: 'solicitud',
-          id: body?.id ?? null,
-          persisted: body?.persisted !== false,
-          duplicate: body?.autopilot?.duplicate ?? null,
-        });
-      }
+      setSuccess({
+        id: body?.data?.id ?? null,
+        status: body?.data?.status ?? 'Recibida',
+        questions: Array.isArray(body?.data?.questions) ? body.data.questions : [],
+        persisted: body?.persistent !== false,
+        emailSkipped: body?.email?.skipped === true,
+        duplicate: body?.data?.duplicate ?? null,
+      });
 
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch {
       setError('Sin conexión con el servidor. Intenta de nuevo.');
+      setTurnstileToken('');
+      setTurnstileResetKey((key) => key + 1);
     } finally {
       setSending(false);
     }
   }
 
   if (success) {
-    // Una empresa ve el resultado de la verificación; un independiente, la confirmación
-    // del contacto. El estado de la solicitud manda el texto: prometer «aceptada»
-    // cuando quedó pendiente sería el peor mensaje posible.
-    const accepted =
-      success.mode === 'kyb' && (success.status === 'Calificado' || success.status === 'Aceptada');
-    const pending = success.mode === 'kyb' && !accepted;
+    // Los tres perfiles ven el resultado de la verificación. El estado de la
+    // solicitud manda el texto: prometer «aceptada» cuando quedó pendiente sería
+    // el peor mensaje posible.
+    const accepted = success.status === 'Calificado' || success.status === 'Aceptada';
+    const pending = !accepted;
     const pendingBody =
-      success.mode === 'kyb' && success.questions.length > 0
+      success.questions.length > 0
         ? 'La verificación automática encontró puntos que necesitan una aclaración. Te enviamos al correo de contacto las preguntas y el enlace para responderlas; cuando lo hagas, la evaluación se repite sola.'
         : 'La verificación automática no alcanzó el mínimo para el alta automática. Te enviamos al correo de contacto los siguientes pasos.';
 
@@ -370,84 +335,69 @@ export default function RegistrationForm({ kind }: { kind: RegistrationKind }) {
       <div className="rounded-2xl border border-emerald-200 bg-white p-6 shadow-sm sm:p-8">
         <div
           className={`flex h-12 w-12 items-center justify-center rounded-full ${
-            accepted ? 'bg-emerald-50' : success.mode === 'kyb' ? 'bg-blue-50' : 'bg-emerald-50'
+            accepted ? 'bg-emerald-50' : 'bg-blue-50'
           }`}
         >
           {accepted ? (
             <ShieldCheck className="h-6 w-6 text-emerald-600" />
-          ) : success.mode === 'kyb' ? (
-            <MailQuestion className="h-6 w-6 text-blue-600" />
           ) : (
-            <CheckCircle2 className="h-6 w-6 text-emerald-600" />
+            <MailQuestion className="h-6 w-6 text-blue-600" />
           )}
         </div>
 
-        {success.mode === 'kyb' ? (
-          <>
-            <h2 className="mt-5 text-xl font-black text-slate-900">
-              {accepted ? 'Tu empresa quedó aceptada' : 'Recibimos tu registro'}
-            </h2>
-            <p className="mt-2 text-sm leading-relaxed text-slate-600">
-              {accepted
-                ? 'La verificación automática pasó y la empresa quedó aceptada. Te enviamos al correo de contacto el enlace para elegir el plan y habilitar el panel de publicaciones.'
-                : pendingBody}
-            </p>
+        <>
+          <h2 className="mt-5 text-xl font-black text-slate-900">
+            {accepted
+              ? kind === 'agente'
+                ? 'Tu registro quedó aceptado'
+                : 'Tu empresa quedó aceptada'
+              : 'Recibimos tu registro'}
+          </h2>
+          <p className="mt-2 text-sm leading-relaxed text-slate-600">
+            {accepted
+              ? kind === 'agente'
+                ? 'La verificación automática pasó y tu registro quedó aceptado. Te enviamos al correo de contacto el enlace para elegir el plan y habilitar el panel de publicaciones.'
+                : 'La verificación automática pasó y la empresa quedó aceptada. Te enviamos al correo de contacto el enlace para elegir el plan y habilitar el panel de publicaciones.'
+              : pendingBody}
+          </p>
 
-            {pending && success.questions.length > 0 && (
-              <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
-                <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
-                  Lo que falta aclarar
-                </p>
-                <ul className="mt-2 space-y-1.5">
-                  {success.questions.map((question) => (
-                    <li
-                      key={question.id}
-                      className="flex gap-2 text-xs leading-relaxed text-slate-600"
-                    >
-                      <span aria-hidden="true" className="text-slate-400">
-                        ·
-                      </span>
-                      <span>{question.question}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            <div className="mt-4 flex flex-wrap items-center gap-2">
-              <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-slate-600">
-                {KYB_STATUS_LABELS[success.status]}
-              </span>
-              <span className="text-[11px] text-slate-400">El enlace del correo vale 7 días.</span>
-            </div>
-
-            {success.emailSkipped && (
-              <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                Este entorno no tiene configurado el envío de correo, así que el aviso no
-                salió. Guarda la referencia y escríbenos para continuar.
+          {pending && success.questions.length > 0 && (
+            <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                Lo que falta aclarar
               </p>
-            )}
-          </>
-        ) : (
-          <>
-            <h2 className="mt-5 text-xl font-black text-slate-900">{copy.successTitle}</h2>
-            <p className="mt-2 text-sm leading-relaxed text-slate-600">{copy.successBody}</p>
+              <ul className="mt-2 space-y-1.5">
+                {success.questions.map((question) => (
+                  <li
+                    key={question.id}
+                    className="flex gap-2 text-xs leading-relaxed text-slate-600"
+                  >
+                    <span aria-hidden="true" className="text-slate-400">
+                      ·
+                    </span>
+                    <span>{question.question}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
-            <ol className="mt-6 space-y-4">
-              {copy.steps.map(([title, detail], index) => (
-                <li key={title} className="flex gap-3">
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-bold text-blue-700">
-                    {index + 1}
-                  </span>
-                  <div>
-                    <p className="text-sm font-semibold text-slate-900">{title}</p>
-                    <p className="text-xs leading-relaxed text-slate-500">{detail}</p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          </>
-        )}
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-slate-600">
+              {KYB_STATUS_LABELS[success.status]}
+            </span>
+            {!success.emailSkipped && (
+              <span className="text-[11px] text-slate-400">El enlace del correo vale 7 días.</span>
+            )}
+          </div>
+
+          {success.emailSkipped && (
+            <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              Este entorno no tiene configurado el envío de correo, así que el aviso no
+              salió. Guarda la referencia y escríbenos para continuar.
+            </p>
+          )}
+        </>
 
         {success.duplicate && (
           <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
@@ -483,6 +433,9 @@ export default function RegistrationForm({ kind }: { kind: RegistrationKind }) {
             onClick={() => {
               setForm(INITIAL);
               setSuccess(null);
+              setError(null);
+              setTurnstileToken('');
+              setTurnstileResetKey((key) => key + 1);
             }}
             className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-50"
           >
@@ -578,14 +531,14 @@ export default function RegistrationForm({ kind }: { kind: RegistrationKind }) {
                   required={asksCompany}
                 >
                   <option value="">Selecciona…</option>
-                  <option value="si">Sí, tiene sitio</option>
-                  <option value="no">No tiene sitio</option>
+                  <option value="si">{asksCompany ? 'Sí, tiene sitio' : 'Sí, tengo sitio'}</option>
+                  <option value="no">{asksCompany ? 'No tiene sitio' : 'No tengo sitio'}</option>
                 </select>
             </div>
 
             <div>
               <label htmlFor="hasCompanyEmail" className={labelClass}>
-                {asksCompany ? '¿El correo es de la empresa?' : '¿Usas un correo de empresa?'}{' '}
+                {asksCompany ? '¿El correo es de la empresa?' : '¿Usas un correo con dominio propio?'}{' '}
                 {!asksCompany && <span className="font-normal text-slate-400">(opcional)</span>}
               </label>
                 <select
@@ -598,8 +551,12 @@ export default function RegistrationForm({ kind }: { kind: RegistrationKind }) {
                 required={asksCompany}
               >
                 <option value="">Selecciona…</option>
-                <option value="si">Sí, es del dominio de la empresa</option>
-                <option value="no">No, es un correo personal</option>
+                <option value="si">
+                  {asksCompany ? 'Sí, es del dominio de la empresa' : 'Sí, tengo dominio propio'}
+                </option>
+                <option value="no">
+                  {asksCompany ? 'No, es un correo personal' : 'No, uso un correo personal (Gmail, etc.)'}
+                </option>
               </select>
             </div>
           </>
@@ -781,6 +738,12 @@ export default function RegistrationForm({ kind }: { kind: RegistrationKind }) {
               required
               maxLength={200}
             />
+            {!asksCompany && (
+              <p className="mt-1 text-[11px] text-slate-400">
+                Puede ser un correo personal, como Gmail. Si tienes un dominio propio, también
+                sirve.
+              </p>
+            )}
           </div>
 
           <div>
@@ -832,7 +795,16 @@ export default function RegistrationForm({ kind }: { kind: RegistrationKind }) {
             required
           />
           <span>
-            Acepto la{' '}
+            Acepto los{' '}
+            <Link
+              href="/legal/terminos"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-blue-700 underline underline-offset-2"
+            >
+              términos y condiciones
+            </Link>{' '}
+            y la{' '}
             <Link
               href="/legal/privacidad"
               target="_blank"
@@ -840,8 +812,8 @@ export default function RegistrationForm({ kind }: { kind: RegistrationKind }) {
               className="font-semibold text-blue-700 underline underline-offset-2"
             >
               política de privacidad
-            </Link>{' '}
-            y autorizo a Rix7 a contactarme por este registro.
+            </Link>
+            , y autorizo a Rix7 a verificar mis datos y contactarme por este registro.
           </span>
         </label>
       </section>
@@ -856,7 +828,7 @@ export default function RegistrationForm({ kind }: { kind: RegistrationKind }) {
         </div>
       )}
 
-      <TurnstileWidget onToken={setTurnstileToken} />
+      <TurnstileWidget onToken={setTurnstileToken} resetSignal={turnstileResetKey} />
 
       <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
         <Link

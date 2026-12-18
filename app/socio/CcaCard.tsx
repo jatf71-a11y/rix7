@@ -165,7 +165,7 @@ export default function CcaCard() {
       </dl>
 
       <p className="mt-2 text-[11px] leading-relaxed text-slate-400">
-        $CCA = CCA × valor de la UF ÷ 1.000.000 × {formatNumber(data.ccaPct)}%. El %CCA lo define
+        $CCA = CCA × valor de la UF ÷ 1.000.000 × {formatNumber(data.ccaPct)}% ÷ 100. El %CCA lo define
         Rix7 y el monto se factura junto a la suscripción.
         {uf === null ? ' No pudimos leer la UF del día, así que no mostramos el monto en pesos.' : ''}
       </p>

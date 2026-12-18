@@ -4,6 +4,7 @@ import { listPartnerShareViews } from '@/lib/data/shareViewsStore';
 import { listPartnerShareEvents } from '@/lib/data/shareEventsStore';
 import { listPartnerLeads } from '@/lib/data/leads-store';
 import { buildPartnerEngagement } from '@/lib/data/partnerEngagement';
+import { clientIpFrom, createRateLimiter } from '@/lib/utils/rateLimit';
 
 /**
  * `GET /api/partner/engagement` — actividad de los enlaces de la corredora.
@@ -33,6 +34,10 @@ const MAX_DAYS = 365;
 
 const NO_STORE = { headers: { 'Cache-Control': 'no-store' } };
 
+const RATE_LIMIT_MAX = 60;
+const RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const rateLimiter = createRateLimiter({ max: RATE_LIMIT_MAX, windowMs: RATE_LIMIT_WINDOW_MS });
+
 function parseDays(raw: string | null): number {
   const value = Number(raw);
   if (!Number.isFinite(value) || value <= 0) return DEFAULT_DAYS;
@@ -40,6 +45,13 @@ function parseDays(raw: string | null): number {
 }
 
 export async function GET(request: NextRequest) {
+  if (rateLimiter.isLimited(clientIpFrom(request.headers))) {
+    return NextResponse.json(
+      { success: false, error: 'Demasiadas solicitudes. Intenta de nuevo en un minuto.' },
+      { status: 429, headers: { 'Retry-After': '60' } }
+    );
+  }
+
   const guard = await requireMember();
   if (!guard.ok) return guard.response;
 

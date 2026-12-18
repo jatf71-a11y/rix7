@@ -24,11 +24,13 @@
  */
 
 import {
+  emailDomain,
+  isFreeEmailDomain,
   normalizeKybApplication,
   type KybApplicationInput,
   type NormalizedKybApplication,
 } from '@/lib/kyb/application';
-import type { KybStatus } from '@/lib/kyb/status';
+import { isKybStatus, type KybStatus } from '@/lib/kyb/status';
 import {
   createApplication,
   findApplicationBySolicitudOrigen,
@@ -59,6 +61,7 @@ const ALTA_STATUSES: readonly KybStatus[] = [
 export function needsAlta(solicitud: Solicitud): boolean {
   return (
     isSocioKind(solicitud.kind) &&
+    isKybStatus(solicitud.status) &&
     ALTA_STATUSES.includes(solicitud.status) &&
     solicitudAltaId(solicitud) === null
   );
@@ -89,11 +92,14 @@ export function applicationInputFromSolicitud(solicitud: Solicitud): KybApplicat
     // sitio», el panel no puede volver a pedirle el dominio como si faltara.
     hasWebsite:
       payload.hasWebsite === false ? false : payload.hasWebsite === true ? true : null,
+    // Si un registro antiguo declaró «es de la empresa» con un correo de
+    // proveedor personal, el alta lo lee como personal: la contradicción no
+    // puede bloquear la conversión de un registro ya aprobado.
     hasCompanyEmail:
       payload.hasCompanyEmail === false
         ? false
         : payload.hasCompanyEmail === true
-          ? true
+          ? !isFreeEmailDomain(emailDomain(solicitud.email))
           : null,
   };
 }

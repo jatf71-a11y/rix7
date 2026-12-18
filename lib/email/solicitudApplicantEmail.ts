@@ -155,10 +155,13 @@ export function buildSolicitudEvaluatingEmail({
   name,
   offerLabel,
   siteUrl,
+  professional = false,
 }: {
   name: string;
   offerLabel: string;
   siteUrl: string;
+  /** Un profesional independiente no necesita dominio ni correo corporativo. */
+  professional?: boolean;
 }): BuiltSolicitudApplicantEmail {
   const hello = greeting(name);
 
@@ -172,12 +175,23 @@ export function buildSolicitudEvaluatingEmail({
     'La evaluación es automática y no tienes que hacer nada por ahora: te escribimos con el',
     'resultado.',
     '',
-    'Qué miramos, con los datos que nos entregaste: el RUT y el registro comercial, el correo',
-    'y el sitio web, el alcance y las regiones donde trabajas.',
-    '',
-    'Y con los datos que conseguimos por nuestra cuenta: la actividad y el tamaño de la',
-    'empresa, la reputación pública y las menciones en la web, y si el correo pertenece al',
-    'dominio del sitio.',
+    ...(professional
+      ? [
+          'Qué miramos, con los datos que nos entregaste: el RUT, el correo, el sitio web si lo',
+          'tienes, el alcance y las regiones donde trabajas.',
+          '',
+          'Un correo personal como Gmail es válido: no necesitas dominio propio ni correo',
+          'corporativo. Revisamos la coherencia entre el correo y el sitio, y que no haya otro',
+          'registro con tus mismos datos.',
+        ]
+      : [
+          'Qué miramos, con los datos que nos entregaste: el RUT y el registro comercial, el correo',
+          'y el sitio web, el alcance y las regiones donde trabajas.',
+          '',
+          'Y con los datos que conseguimos por nuestra cuenta: la actividad y el tamaño de la',
+          'empresa, la reputación pública y las menciones en la web, y si el correo pertenece al',
+          'dominio del sitio.',
+        ]),
     '',
     'Si falta algún dato, te lo pedimos en un correo con preguntas concretas y un enlace para',
     'responderlas.',
@@ -197,11 +211,16 @@ export function buildSolicitudEvaluatingEmail({
         ${stage?.html ?? ''}
         <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:14px 16px;color:#1e3a8a;font-size:13px;line-height:1.65">
           <strong style="display:block;margin-bottom:6px">Con los datos que nos entregaste</strong>
-          El RUT y el registro comercial, el correo y el sitio web, el alcance y las regiones donde
+          ${professional
+            ? `El RUT, el correo, el sitio web si lo tienes, el alcance y las regiones donde
+          trabajas.<br><br>Un correo personal como Gmail es válido: no necesitas dominio propio ni
+          correo corporativo. Revisamos la coherencia entre el correo y el sitio, y que no haya
+          otro registro con tus mismos datos.`
+            : `El RUT y el registro comercial, el correo y el sitio web, el alcance y las regiones donde
           trabajas.
           <strong style="display:block;margin:12px 0 6px">Con los datos que conseguimos por nuestra cuenta</strong>
           La actividad y el tamaño de la empresa, la reputación pública y las menciones en la web, y
-          si el correo pertenece al dominio del sitio.
+          si el correo pertenece al dominio del sitio.`}
         </div>
         <p style="margin:18px 0 0;color:#64748b;font-size:12px;line-height:1.6">
           Si falta algún dato, te lo pedimos en un correo con preguntas concretas y un enlace para

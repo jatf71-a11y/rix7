@@ -228,6 +228,60 @@ describe('flujo KYB', () => {
     expect(qualifiedEmail.text).toMatch(/empresas\/plan\?token=/);
   });
 
+  it('un profesional con Gmail y sin sitio pasa por la misma evaluación y se califica', async () => {
+    const agente = {
+      legalName: 'Ana Pérez',
+      rut: '76.543.210-3',
+      email: 'ana.perez@gmail.com',
+      contactName: 'Ana Pérez',
+      phone: '+56 9 8765 4321',
+      consent: true,
+      registrationKind: 'agente' as const,
+      hasWebsite: false,
+      hasCompanyEmail: false,
+    };
+    const taxAgente: TaxAdapter = {
+      source: 'simulated',
+      async verify() {
+        return {
+          source: 'simulated',
+          exists: true,
+          active: true,
+          businessName: 'Ana Pérez',
+          activity: 'Corretaje de propiedades',
+          workers: 1,
+          revenueClp: 24_000_000,
+          revenueYear: 2025,
+          nameMatches: true,
+        };
+      },
+    };
+
+    const result = await submitKybApplication(agente, {
+      deps: { ...deps, tax: taxAgente },
+    });
+    expect(result.ok).toBe(true);
+    // Correo personal y ausencia de sitio advierten y bajan el puntaje, pero la
+    // verificación de seriedad se hace igual y el perfil queda calificado.
+    expect(result.status).toBe('Calificado');
+    expect(result.score).toBeGreaterThanOrEqual(75);
+    expect(sendEmail).toHaveBeenCalled();
+
+    const stored = await getApplication(result.applicationId as string);
+    expect(stored.data?.registrationKind).toBe('agente');
+    expect(stored.data?.contactRole).toBeNull();
+
+    const qualifiedEmail = sendEmail.mock.calls.at(-1)?.[0] as {
+      subject: string;
+      text: string;
+      html: string;
+    };
+    expect(qualifiedEmail.subject).toMatch(/Tu registro quedó calificado/);
+    expect(qualifiedEmail.html).toContain('Alta profesional');
+    expect(qualifiedEmail.html).not.toContain('Alta de empresas');
+    expect(qualifiedEmail.text).toMatch(/empresas\/plan\?token=/);
+  });
+
   it('evalúa con las declaraciones del registro: no vuelve a pedir lo que ya contestó', async () => {
     const result = await submitKybApplication(
       {

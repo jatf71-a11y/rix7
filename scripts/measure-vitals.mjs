@@ -14,7 +14,7 @@
  *   npm run vitals -- /properties/scl-depto-marco-polo
  *   npm run vitals -- --path=/properties/scl-depto-marco-polo
  *   npm run vitals -- --runs=3 /
- *   npm run vitals -- --base=https://rix7.vercel.app /
+ *   npm run vitals -- --base=https://rix7.cl /
  *   npm run vitals -- --json
  *
  * Opciones:

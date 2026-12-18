@@ -494,14 +494,14 @@ useEffect(() => {
               </div>
               <button
                 onClick={() => fetchPoisRef.current?.()}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-blue-600 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors shrink-0"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-blue-600 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
               >
                 <RotateCw className="w-3.5 h-3.5" />
                 Actualizar
               </button>
               <button
                 onClick={() => setStaleInfo(null)}
-                className="absolute -top-2 -right-1 p-1 bg-white rounded-full shadow border border-slate-200 text-slate-400 hover:text-slate-600"
+                className="absolute -top-2 -right-1 p-1 bg-white rounded-full shadow border border-slate-200 text-slate-400 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
                 aria-label="Cerrar aviso"
               >
                 <X className="w-3 h-3" />
@@ -520,7 +520,7 @@ useEffect(() => {
               </div>
               <button
                 onClick={() => fetchPoisRef.current?.()}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-blue-600 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors shrink-0"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-blue-600 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
               >
                 <RotateCw className="w-3.5 h-3.5" />
                 Reintentar
@@ -541,7 +541,7 @@ useEffect(() => {
       <div className="px-4 py-2.5 border-t border-slate-100">
         <button
           onClick={() => setLegendOpen((o) => !o)}
-          className="w-full flex items-center justify-between group"
+          className="w-full flex items-center justify-between group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 rounded-lg"
           aria-expanded={legendOpen}
         >
           <span className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500 group-hover:text-slate-700 transition-colors">
@@ -610,7 +610,7 @@ useEffect(() => {
                 onFocus={(e) => showChipSummary(key, e.currentTarget)}
                 onBlur={() => setHoveredChip(null)}
                 title={`${cat.description}: ${walkable} a ${WALKABLE_RADIUS_M} m o menos (clic para ${isActive ? 'ocultar' : 'mostrar'} en el mapa)`}
-                className="relative flex flex-col items-center justify-center group"
+                className="relative flex flex-col items-center justify-center group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 rounded-xl"
               >
                 <div
                   className={`w-11 h-11 rounded-xl flex items-center justify-center border-2 transition-all ${

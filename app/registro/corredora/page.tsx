@@ -41,7 +41,8 @@ export default function RegistroCorredoraPage() {
           <p className="mt-3 text-sm leading-relaxed text-slate-600 sm:text-base">
             Para publicar en Rix7 tu corredora tiene que estar registrada y verificada.
             Completa los datos: el RUT, el registro comercial, la reputación, el sitio y el
-            correo se verifican automáticamente al enviar.
+            correo se verifican automáticamente al enviar. Para cerrar la evaluación te
+            pediremos el informe de deudas de la CMF.
           </p>
         </div>
 

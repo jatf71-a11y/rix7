@@ -41,7 +41,8 @@ export default function RegistroInmobiliariaPage() {
           <p className="mt-3 text-sm leading-relaxed text-slate-600 sm:text-base">
             Si representas a una inmobiliaria o desarrolladora, registra la empresa para
             publicar tus proyectos y stock propio con un perfil dentro de Rix7. La
-            verificación de identidad, reputación y dominio es automática al enviar.
+            verificación de identidad, reputación y dominio es automática al enviar. Para
+            cerrar la evaluación te pediremos el informe de deudas de la CMF.
           </p>
         </div>
 

@@ -77,6 +77,24 @@ describe('POST /api/kyb', () => {
     expect(requireAdmin).not.toHaveBeenCalled();
   });
 
+  it('acepta el alta de un profesional independiente con su nombre como razón social', async () => {
+    const res = await route.POST(
+      post({
+        ...body,
+        website: undefined,
+        legalName: 'Ana Pérez',
+        email: 'ana@gmail.com',
+        registrationKind: 'agente',
+        hasCompanyEmail: false,
+        hasWebsite: false,
+      })
+    );
+    expect(res.status).toBe(201);
+    expect(submitKybApplication).toHaveBeenCalledWith(
+      expect.objectContaining({ registrationKind: 'agente', email: 'ana@gmail.com' })
+    );
+  });
+
   it('rechaza un cuerpo sin consentimiento', async () => {
     const res = await route.POST(post({ ...body, consent: false }));
     expect(res.status).toBe(400);

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   displayNameFromSession,
   firstNameOf,
+  identityFieldsToAdd,
   parseStoredRegistration,
   resolveRegistration,
   type Registration,
@@ -136,5 +137,34 @@ describe('resolveRegistration', () => {
     const result = resolveRegistration(stored, { email: 'javier@example.cl' });
     expect(result?.source).toBe('portal');
     expect(result?.name).toBe('javier');
+  });
+});
+
+describe('identityFieldsToAdd', () => {
+  it('sin registro del dispositivo, no hay nada que migrar', () => {
+    expect(identityFieldsToAdd(null, {})).toEqual({});
+  });
+
+  it('copia el nombre si la cuenta no lo tiene', () => {
+    expect(identityFieldsToAdd(stored, {})).toMatchObject({ full_name: 'Javier Torres' });
+  });
+
+  it('no pisa el nombre que la cuenta ya tiene', () => {
+    const result = identityFieldsToAdd(stored, { full_name: 'Otro Nombre' });
+    expect(result.full_name).toBeUndefined();
+  });
+
+  it('copia el teléfono normalizado si la cuenta no lo tiene', () => {
+    const result = identityFieldsToAdd(stored, {});
+    expect(result.phone).toBe('+56912345678');
+  });
+
+  it('no pisa el teléfono que la cuenta ya tiene', () => {
+    const result = identityFieldsToAdd(stored, { phone: '+56999999999' });
+    expect(result.phone).toBeUndefined();
+  });
+
+  it('sin datos faltantes, devuelve objeto vacío', () => {
+    expect(identityFieldsToAdd(stored, { full_name: 'Javier Torres', phone: '+56912345678' })).toEqual({});
   });
 });

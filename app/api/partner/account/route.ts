@@ -1,7 +1,8 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 
 import { readPartnerAccount } from '@/lib/data/partnerAccount';
 import { requireMember } from '@/lib/supabase/auth-guard';
+import { clientIpFrom, createRateLimiter } from '@/lib/utils/rateLimit';
 
 /**
  * `/api/partner/account` — la suscripción del socio que tiene la sesión.
@@ -14,8 +15,19 @@ import { requireMember } from '@/lib/supabase/auth-guard';
 /** Datos de una cuenta: ningún caché intermedio debe guardarlos. */
 const NO_STORE = { headers: { 'Cache-Control': 'no-store' } };
 
+const RATE_LIMIT_MAX = 60;
+const RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const rateLimiter = createRateLimiter({ max: RATE_LIMIT_MAX, windowMs: RATE_LIMIT_WINDOW_MS });
+
 // GET /api/partner/account — plan, montos, usuarios y fechas del alta
-export async function GET() {
+export async function GET(request: NextRequest) {
+  if (rateLimiter.isLimited(clientIpFrom(request.headers))) {
+    return NextResponse.json(
+      { success: false, error: 'Demasiadas solicitudes. Intenta de nuevo en un minuto.' },
+      { status: 429, headers: { 'Retry-After': '60' } }
+    );
+  }
+
   const guard = await requireMember();
   if (!guard.ok) return guard.response;
 

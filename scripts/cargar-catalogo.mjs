@@ -65,17 +65,21 @@ const { catalogPropertyUuid } = loadTsModule(path.join(ROOT, 'lib/data/propertyR
 });
 
 /** Lee el catálogo tal como está en el código (`MANUAL_PROPERTIES` + `SAMPLE_PROPERTIES`). */
+let cachedCatalog = null;
+
 export function loadCatalog() {
+  if (cachedCatalog) return cachedCatalog;
   const sample = loadTsModule(path.join(ROOT, 'lib/data/sampleProperties.ts'));
   const catalog = loadTsModule(path.join(ROOT, 'lib/data/propertyCatalog.ts'), {
     '@/lib/data/sampleProperties': sample,
     '@/lib/types/property': {},
   });
-  return {
+  cachedCatalog = {
     manualCount: catalog.MANUAL_PROPERTIES.length,
     sampleCount: sample.SAMPLE_PROPERTIES.length,
     properties: catalog.ALL_PROPERTIES,
   };
+  return cachedCatalog;
 }
 
 /**
@@ -137,11 +141,32 @@ export function catalogRows(properties, { fallbackBase = FALLBACK_CREATED_AT } =
   return rows;
 }
 
-/** SQL de carga: un solo INSERT atómico con `ON CONFLICT (id) DO NOTHING`. */
-export function buildInsertSql(rows) {
+/** Columnas del catálogo que se actualizan cuando ya existe la fila. */
+const UPDATE_COLUMNS = [
+  'title', 'description', 'price', 'property_type', 'status', 'bedrooms', 'bathrooms',
+  'area_sqm', 'parking_spots', 'year_built', 'address', 'city', 'state', 'zip_code',
+  'images', 'features', 'location', 'agent_name', 'agent_email', 'agent_phone', 'agent_avatar',
+  'video_url', 'video_poster', 'partner_id',
+];
+
+/**
+ * SQL del catálogo. Con `update: false` (por defecto) inserta y ignora las filas
+ * que ya existen (`DO NOTHING`). Con `update: true` actualiza las columnas del
+ * catálogo de las filas existentes (`DO UPDATE`), sin tocar `created_at`: esa
+ * fecha conserva el orden de la portada y `updated_at` registra el cambio. Ojo:
+ * pisa cambios hechos a mano en esas columnas sobre fichas del catálogo.
+ */
+export function buildCatalogSql(rows, { update = false } = {}) {
   const json = JSON.stringify(rows);
   let tag = 'catalogo';
   while (json.includes(`$${tag}$`)) tag += 'x';
+  const conflict = update
+    ? [
+        'ON CONFLICT (id) DO UPDATE SET',
+        `  ${UPDATE_COLUMNS.map((col) => `${col} = EXCLUDED.${col}`).join(',\n  ')},`,
+        "  updated_at = timezone('utc', now());",
+      ]
+    : ['ON CONFLICT (id) DO NOTHING;'];
   return [
     '-- Catálogo nacional Rix7 → public.properties (generado por scripts/cargar-catalogo.mjs)',
     'SET search_path = public, extensions;',
@@ -167,9 +192,14 @@ export function buildInsertSql(rows) {
     '  agent_name text, agent_email text, agent_phone text, agent_avatar text,',
     '  video_url text, video_poster text, partner_id text, created_at timestamptz',
     ')',
-    'ON CONFLICT (id) DO NOTHING;',
+    ...conflict,
     '',
   ].join('\n');
+}
+
+/** SQL de carga: un solo INSERT atómico con `ON CONFLICT (id) DO NOTHING`. */
+export function buildInsertSql(rows) {
+  return buildCatalogSql(rows, { update: false });
 }
 
 function summarize(rows) {
@@ -243,17 +273,19 @@ function usage() {
     '  npm run cargar:catalogo                   # simulación: no toca la base',
     '  npm run cargar:catalogo -- --sql out.sql  # además escribe el SQL',
     '  npm run cargar:catalogo -- --aplicar      # carga con la Management API',
+    '  npm run cargar:catalogo -- --actualizar --aplicar  # además actualiza las filas que cambiaron',
     '',
-    'Opciones: --aplicar · --sql <ruta> · --ref <ref> · --help',
+    'Opciones: --aplicar · --actualizar · --sql <ruta> · --ref <ref> · --help',
     '',
   ].join('\n'));
 }
 
 export function parseArgs(argv) {
-  const args = { apply: false, sql: null, ref: null, help: false };
+  const args = { apply: false, update: false, sql: null, ref: null, help: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--apply' || arg === '--aplicar') args.apply = true;
+    else if (arg === '--actualizar' || arg === '--update') args.update = true;
     else if (arg === '--sql') args.sql = argv[++i] ?? null;
     else if (arg.startsWith('--sql=')) args.sql = arg.slice('--sql='.length);
     else if (arg === '--ref') args.ref = argv[++i] ?? null;
@@ -269,7 +301,7 @@ async function main() {
 
   const catalog = loadCatalog();
   const rows = catalogRows(catalog.properties);
-  const sql = buildInsertSql(rows);
+  const sql = buildCatalogSql(rows, { update: args.update });
   const summary = summarize(rows);
 
   console.log('');
@@ -292,7 +324,9 @@ async function main() {
 
   if (!args.apply) {
     console.log('  Simulación: no se escribió nada en la base.');
-    console.log('  Para cargar de verdad:  npm run cargar:catalogo -- --aplicar');
+    console.log(args.update
+      ? '  Para actualizar de verdad:  npm run cargar:catalogo -- --actualizar --aplicar'
+      : '  Para cargar de verdad:  npm run cargar:catalogo -- --aplicar');
     console.log('  (antes conviene aplicar la migración 0044 con `npm run db:push`)');
     console.log('');
     return;
@@ -327,7 +361,9 @@ async function main() {
   const totalBatches = Math.ceil(rows.length / BATCH_SIZE);
   console.log(`  · Lotes: ${totalBatches} de hasta ${BATCH_SIZE} fichas.`);
   for (let batch = 0; batch < totalBatches; batch += 1) {
-    const batchSql = buildInsertSql(rows.slice(batch * BATCH_SIZE, (batch + 1) * BATCH_SIZE));
+    const batchSql = buildCatalogSql(rows.slice(batch * BATCH_SIZE, (batch + 1) * BATCH_SIZE), {
+      update: args.update,
+    });
     const result = await runQuery({ ref, token, query: batchSql });
     if (!result.ok) {
       console.error(`✗ Lote ${batch + 1}/${totalBatches} falló: ${redactSecrets(result.error)}`);
@@ -338,7 +374,9 @@ async function main() {
     process.stdout.write(`\r  · Lote ${batch + 1}/${totalBatches} cargado`);
   }
   process.stdout.write('\n');
-  console.log('  ✓ Carga ejecutada (ON CONFLICT DO NOTHING).');
+  console.log(args.update
+    ? '  ✓ Carga ejecutada (ON CONFLICT DO UPDATE: filas existentes actualizadas).'
+    : '  ✓ Carga ejecutada (ON CONFLICT DO NOTHING).');
   await verify({ ref, token, url, anonKey, expected: summary.total });
   console.log('');
 }

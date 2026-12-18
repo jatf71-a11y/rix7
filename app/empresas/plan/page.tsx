@@ -57,12 +57,12 @@ export default async function PlanPage({
     <div className="bg-slate-50 py-12">
       <div className="mx-auto max-w-4xl px-4">
         <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-blue-700">
-          Alta de empresas · Rix7
+          {view.isProfessional ? 'Alta profesional' : 'Alta de empresas'} · Rix7
         </p>
         <h1 className="mt-2 text-2xl font-black tracking-tight text-slate-900">{view.legalName}</h1>
         <p className="mt-1 text-sm leading-relaxed text-slate-500">
-          Tu empresa quedó calificada. Elige el plan con el que quieres operar y te mostramos la
-          propuesta con esos montos.
+          {view.isProfessional ? 'Tu registro quedó calificado.' : 'Tu empresa quedó calificada.'}{' '}
+          Elige el plan con el que quieres operar y te mostramos la propuesta con esos montos.
         </p>
 
         <StageProgress

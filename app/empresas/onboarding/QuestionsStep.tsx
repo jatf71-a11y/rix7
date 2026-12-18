@@ -154,7 +154,7 @@ export default function QuestionsStep({ token, questions, onAnswered }: Question
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-[11px] leading-relaxed text-slate-400">
-          Tus respuestas quedan asociadas a la solicitud de tu empresa.
+          Tus respuestas quedan asociadas a tu solicitud de alta.
         </p>
         <button
           type="submit"

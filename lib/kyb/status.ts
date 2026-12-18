@@ -14,8 +14,9 @@
  *   pelota la tiene el candidato, que la acepta o la rechaza desde su enlace.
  * - **Alta** — el candidato aceptó: se ejecuta el alta en el sistema (cuenta,
  *   panel) y elige plan. Todavía no es cliente activo.
- * - **Operando** — el alta terminó **y** el plan está pagado. Es el cliente que
- *   puede publicar y el único que la cobranza considera al día.
+ * - **Operando** — el alta terminó: plan confirmado, CCA autorizado y panel
+ *   habilitado. Es el cliente que puede publicar; el pago del período se
+ *   controla aparte en Cobranza y la morosidad es lo que lo suspende.
  *
  * `Rechazada` es terminal por el otro lado: el alta no prosperó —ni el equipo
  * la rechazó ni el candidato aceptó la propuesta— y no se vuelve a evaluar.
@@ -72,7 +73,7 @@ const TRANSITIONS: Record<KybStatus, readonly KybStatus[]> = {
   // números, vuelve a `Calificado` para armar otra propuesta: renegociar no
   // tiene por qué cerrar la puerta.
   Propuesta_Comercial: ['Alta', 'Calificado', 'Rechazada'],
-  // El alta termina con el plan pagado; recién ahí es cliente activo.
+  // El alta termina cuando el candidato confirma plan y CCA: queda operando.
   Alta: ['Operando'],
   Operando: [],
   Rechazada: [],
@@ -174,7 +175,7 @@ export function isKybTokenPurpose(value: unknown): value is KybTokenPurpose {
  * decirlo sin volver a consultar nada; la columna `checks` es JSONB, así que no
  * hay migración de por medio.
  */
-export type KybEvidenceSource = 'declared' | 'sii' | 'search' | 'simulated';
+export type KybEvidenceSource = 'declared' | 'sii' | 'search' | 'dns' | 'simulated';
 
 export interface KybCheckEvidence {
   source: KybEvidenceSource;

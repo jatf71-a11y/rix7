@@ -65,19 +65,20 @@ export function buildWelcomeEmail({
   const greeting = first ? `¡Bienvenido, ${first}!` : '¡Bienvenido a Rix7!';
 
   const subject = first
-    ? `${greeting} Tu cuenta en Rix7 está lista`
-    : '¡Bienvenido a Rix7! Tu cuenta está lista';
+    ? `${greeting} Tu registro en Rix7 está listo`
+    : '¡Bienvenido a Rix7! Tu registro está listo';
 
   const text = [
     greeting,
     '',
-    'Tu cuenta en Rix7 ya está activa. Esto es lo que puedes hacer desde hoy:',
+    'Guardamos tus datos en Rix7. Esto es lo que puedes hacer desde hoy:',
     '',
     ...HIGHLIGHTS.map((h) => `• ${h.title}\n  ${h.body}\n  ${siteUrl}${h.href}`),
     '',
     'Lo mejor: no tendrás que volver a escribir tus datos.',
-    'Cuando te interese una propiedad, la corredora recibirá tu nombre, tu correo y tu',
-    'teléfono directamente, sin formularios que repetir.',
+    'Cuando contactes a una corredora, tu nombre, correo y teléfono irán puestos en el',
+    'mensaje, sin formularios que repetir. Para guardar tus búsquedas y favoritos en tu',
+    'cuenta, entra con Google o con un enlace mágico cuando quieras.',
     '',
     `Empezar a buscar: ${siteUrl}`,
     '',
@@ -122,9 +123,10 @@ export function buildWelcomeEmail({
       <div style="padding:26px 24px 6px">
         <h1 style="margin:0 0 6px;font-size:22px;color:#0f172a">${escapeHtml(greeting)}</h1>
         <p style="margin:0;color:#475569;font-size:14px;line-height:1.6">
-          Tu cuenta en Rix7 ya está activa. Desde ahora te reconocemos en el portal:
-          guarda tus búsquedas, marca favoritos y contacta a las corredoras sin volver a
-          escribir tus datos.
+          Tu registro en Rix7 ya está listo. Desde ahora te reconocemos en este dispositivo:
+          guarda tus favoritos y contacta a las corredoras sin volver a escribir tus datos.
+          Para guardar tus búsquedas y favoritos en tu cuenta, entra con Google o con un
+          enlace mágico.
         </p>
       </div>
 
@@ -135,9 +137,9 @@ export function buildWelcomeEmail({
             Ya no tendrás que repetir tus datos
           </div>
           <div style="color:#334155;font-size:13px;line-height:1.6;margin-top:4px">
-            Cada vez que contactes a una corredora desde una ficha, recibirá tu nombre,
-            tu correo y tu teléfono al instante. Tú solo eliges si prefieres llamar,
-            escribir por WhatsApp o enviar un correo.
+            Cuando contactes a una corredora desde una ficha, tu nombre, correo y teléfono
+            irán puestos en el mensaje. Tú solo eliges si prefieres llamar, escribir por
+            WhatsApp o enviar un correo.
           </div>
         </div>
       </div>
@@ -166,8 +168,8 @@ export function buildWelcomeEmail({
         <p style="margin:0;color:#94a3b8;font-size:11px;line-height:1.7">
           ${
             marketing
-              ? 'Recibes este correo porque creaste tu cuenta en Rix7 y aceptaste nuestras novedades. Puedes darte de baja desde cualquier correo que te enviemos.'
-              : 'Recibes este correo porque creaste tu cuenta en Rix7. No lo usamos para publicidad: solo para lo que tiene que ver con tu cuenta.'
+              ? 'Recibes este correo porque te registraste en Rix7 y aceptaste nuestras novedades. Puedes darte de baja respondiendo este correo y pidiéndonos la baja.'
+              : 'Recibes este correo porque te registraste en Rix7. No lo usamos para publicidad: solo para lo que tiene que ver con tu registro.'
           }
           <br />
           <a href="${siteUrl}/legal/privacidad" style="color:#64748b;text-decoration:underline">Privacidad</a>

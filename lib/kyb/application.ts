@@ -203,6 +203,7 @@ export function normalizeKybApplication(input: KybApplicationInput): KybValidati
     return { ok: false, error: 'RUT inválido: revisa el dígito verificador (ej: 76.123.456-0).' };
   }
 
+  const rawRegistrationKind = text(input.registrationKind);
   const email = required(input.email, KYB_LIMITS.email, 'El correo', 5);
   if (!email.ok) return email;
   const canonicalEmail = email.value.toLowerCase();
@@ -256,6 +257,9 @@ export function normalizeKybApplication(input: KybApplicationInput): KybValidati
   const hasWebsite = input.hasWebsite === true ? true : input.hasWebsite === false ? false : null;
   const hasCompanyEmail =
     input.hasCompanyEmail === true ? true : input.hasCompanyEmail === false ? false : null;
+  // Un profesional independiente puede usar Gmail u otro correo personal:
+  // no se le exige dominio propio ni como contacto ni como «correo de empresa».
+  const isAgentKind = rawRegistrationKind === 'agente';
 
   // La declaración manda: quien dijo «no tengo sitio» no puede además mandar una
   // URL, y quien dijo «sí tengo» tiene que decir cuál. Así el motor no recibe
@@ -265,6 +269,24 @@ export function normalizeKybApplication(input: KybApplicationInput): KybValidati
   }
   if (hasWebsite === true && !website) {
     return { ok: false, error: 'Indica el sitio web de la empresa o marca que no tiene.' };
+  }
+
+  // En corredoras e inmobiliarias el correo corporativo tiene que ser de un
+  // dominio propio: un Gmail no acredita a la empresa. En un profesional
+  // independiente no aplica: es una persona y su Gmail es un correo legítimo.
+  if (!isAgentKind && companyEmail && isFreeEmailDomain(emailDomain(companyEmail))) {
+    return {
+      ok: false,
+      error:
+        'El correo de la empresa no puede ser de un proveedor personal (Gmail, Hotmail, etc.).',
+    };
+  }
+  if (!isAgentKind && hasCompanyEmail === true && isFreeEmailDomain(emailDomain(canonicalEmail))) {
+    return {
+      ok: false,
+      error:
+        'Dijiste que el correo de contacto es de la empresa, pero es de un proveedor personal. Corrige la respuesta o usa un correo con el dominio de la empresa.',
+    };
   }
 
   // ── Datos operativos del registro de empresas ───────────────────────────
@@ -309,7 +331,7 @@ export function normalizeKybApplication(input: KybApplicationInput): KybValidati
   }
 
   let registrationKind: KybRegistrationKind | null = null;
-  const rawKind = text(input.registrationKind);
+  const rawKind = rawRegistrationKind;
   if (rawKind) {
     if (rawKind !== 'corredora' && rawKind !== 'inmobiliaria' && rawKind !== 'agente') {
       return { ok: false, error: 'El tipo de registro no es válido.' };
@@ -327,7 +349,7 @@ export function normalizeKybApplication(input: KybApplicationInput): KybValidati
   }
 
   if (input.consent !== true) {
-    return { ok: false, error: 'Debes aceptar la verificación de datos y la política de privacidad.' };
+    return { ok: false, error: 'Debes aceptar los términos y condiciones y la política de privacidad.' };
   }
 
   return {

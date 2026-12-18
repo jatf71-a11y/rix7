@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Building2, CirclePlus, ArrowLeft, ChevronRight, CreditCard, Target } from 'lucide-react';
 import { PartnerLogo } from '@/components/properties/PartnerLogo';
+import { useAuth } from '@/components/auth/AuthProvider';
 import MfaGate from './MfaGate';
 
 /** Identidad del socio: su nombre y su logo, leídos en el servidor. */
@@ -85,6 +86,7 @@ export default function SocioShell({
 }) {
   const pathname = usePathname();
   const base = socioBaseFromPathname(pathname);
+  const { signOut } = useAuth();
 
   /** `/socio/cuenta` → `/socio/<slug>/cuenta` cuando hay slug en la URL. */
   const withBase = (href: string) => (base ? `${base}${href.replace(/^\/socio/, '')}` : href);
@@ -146,7 +148,7 @@ export default function SocioShell({
           })}
         </nav>
 
-        <div className="pt-4 border-t border-slate-100">
+        <div className="pt-4 border-t border-slate-100 space-y-1">
           <Link
             href="/"
             className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-500 hover:text-slate-700 hover:bg-slate-50 rounded-lg transition-colors"
@@ -154,6 +156,14 @@ export default function SocioShell({
             <ArrowLeft className="w-3 h-3" />
             <span>Volver al portal</span>
           </Link>
+          <button
+            type="button"
+            onClick={() => void signOut()}
+            className="flex w-full items-center gap-2 px-3 py-2 text-xs font-medium text-slate-500 hover:text-slate-700 hover:bg-slate-50 rounded-lg transition-colors"
+          >
+            <ArrowLeft className="w-3 h-3" />
+            <span>Salir</span>
+          </button>
         </div>
       </aside>
 

@@ -21,8 +21,8 @@ describe('qué camino usa cada registro', () => {
     expect(usesKybFlow('inmobiliaria')).toBe(true);
   });
 
-  it('un agente sigue siendo un contacto: no tiene empresa que verificar', () => {
-    expect(usesKybFlow('agente')).toBe(false);
+  it('un agente también va al alta evaluada: se verifica su seriedad', () => {
+    expect(usesKybFlow('agente')).toBe(true);
   });
 });
 
@@ -46,6 +46,33 @@ describe('mapeo al alta', () => {
 
   it('conserva el camino de registro de la inmobiliaria', () => {
     expect(toKybPayload(FORM, 'inmobiliaria').registrationKind).toBe('inmobiliaria');
+  });
+
+  it('un profesional usa su nombre como razón social y no arrastra empresa ni cargo', () => {
+    const payload = toKybPayload(
+      {
+        ...FORM,
+        company: '',
+        name: '  Ana Pérez  ',
+        role: '',
+        email: 'ana@gmail.com',
+        website: '',
+        hasWebsite: null,
+        hasCompanyEmail: null,
+      },
+      'agente'
+    );
+    expect(payload).toMatchObject({
+      legalName: 'Ana Pérez',
+      contactName: 'Ana Pérez',
+      email: 'ana@gmail.com',
+      registrationKind: 'agente',
+      consent: true,
+    });
+    expect('website' in payload).toBe(false);
+    expect('contactRole' in payload).toBe(false);
+    expect('hasWebsite' in payload).toBe(false);
+    expect('hasCompanyEmail' in payload).toBe(false);
   });
 
   it('un sitio vacío no se manda: el servidor lo rechazaría por no ser una URL', () => {

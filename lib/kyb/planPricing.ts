@@ -19,11 +19,11 @@
  * guarda con los precios: se calcula (`lib/kyb/cca.ts`).
  * La fórmula que definió el equipo es
  *
- *   $CCA = CCA × valor de la UF ÷ 1.000.000 × %CCA
+ *   $CCA = CCA × valor de la UF ÷ 1.000.000 × %CCA ÷ 100
  *
  * El divisor —el **factor**— y el resultado **son pesos**: un socio cuyo CCA
- * suma 100.000 UF gasta `100.000 × 40.000 ÷ 1.000.000 = $4.000` con el %CCA de
- * partida, que es 100 y deja la fórmula en su forma original.
+ * suma 100.000 UF gasta `100.000 × 40.000 ÷ 1.000.000 × 100 ÷ 100 = $4.000` con
+ * el %CCA de partida, que es 100 y deja la fórmula en su forma original.
  *
  * Ese `÷ 1.000.000` no es una constante intocable: es el factor con el que se
  * traduce el CCA a pesos y el equipo lo ajusta desde el panel con **%CCA**, un
@@ -323,7 +323,7 @@ export function captacionMonthlyFor(config: PlanPricingConfig, profile: PartnerK
 // ── CCA ──────────────────────────────────────────────────────────────────────
 
 /** La fórmula, en una línea, para mostrar en el panel. */
-export const CCA_FORMULA = '$CCA = CCA × valor de la UF ÷ 1.000.000 × %CCA';
+export const CCA_FORMULA = '$CCA = CCA × valor de la UF ÷ 1.000.000 × %CCA ÷ 100';
 
 /** Qué es el CCA, en una línea. */
 export const CCA_DEFINITION =

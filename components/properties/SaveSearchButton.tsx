@@ -164,6 +164,12 @@ export function SaveSearchButton({ filters, commune, region }: SaveSearchButtonP
         </p>
       )}
 
+      {!user && (
+        <p className="mt-1 text-[10px] text-slate-500 max-w-[160px] leading-snug">
+          Los avisos por correo requieren una cuenta.
+        </p>
+      )}
+
       {/* Lista de búsquedas guardadas */}
       {open && (
         <div className="absolute right-0 mt-2 w-72 bg-white border border-slate-200 rounded-xl shadow-xl z-30 overflow-hidden">

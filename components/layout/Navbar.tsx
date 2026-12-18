@@ -19,7 +19,7 @@ function NavbarContent() {
   const { registration, isChecking, forget, openSignup } = useRegistration();
   // Cuántos favoritos tiene: el contador del corazón se lee del mismo estado que
   // la ficha, así que no puede quedar desfasado.
-  const { ids: favoriteIds } = useFavorites();
+  const { ids: favoriteIds, source: favoritesSource } = useFavorites();
   const favoriteCount = favoriteIds.length;
   const { rates } = useCurrency();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = React.useState(false);
@@ -106,7 +106,9 @@ function NavbarContent() {
               className="relative p-2 text-slate-500 hover:text-red-500 hover:bg-slate-50 rounded-full transition-colors"
               title={
                 favoriteCount > 0
-                  ? `Mis favoritos (${favoriteCount})`
+                  ? favoritesSource === 'device'
+                    ? `Mis favoritos (${favoriteCount}) · solo en este navegador`
+                    : `Mis favoritos (${favoriteCount}) · en tu cuenta`
                   : 'Mis favoritos'
               }
             >

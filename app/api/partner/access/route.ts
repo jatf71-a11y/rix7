@@ -1,5 +1,6 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { requireMember } from '@/lib/supabase/auth-guard';
+import { clientIpFrom, createRateLimiter } from '@/lib/utils/rateLimit';
 
 /**
  * ¿Esta sesión puede usar el panel de socios?
@@ -14,7 +15,19 @@ import { requireMember } from '@/lib/supabase/auth-guard';
  * vinculada y el rol. Los estados de error (401 sin sesión, 403 sin rol o sin
  * corredora vinculada, 503 sin Supabase) son los del guard, con su mensaje.
  */
-export async function GET() {
+
+const RATE_LIMIT_MAX = 60;
+const RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const rateLimiter = createRateLimiter({ max: RATE_LIMIT_MAX, windowMs: RATE_LIMIT_WINDOW_MS });
+
+export async function GET(request: NextRequest) {
+  if (rateLimiter.isLimited(clientIpFrom(request.headers))) {
+    return NextResponse.json(
+      { success: false, error: 'Demasiadas solicitudes. Intenta de nuevo en un minuto.' },
+      { status: 429, headers: { 'Retry-After': '60' } }
+    );
+  }
+
   const guard = await requireMember();
   if (!guard.ok) {
     // La respuesta del guard ya trae el estado y el motivo exacto («Inicia sesión

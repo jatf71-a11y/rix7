@@ -45,11 +45,14 @@ export function shell({
   title,
   intro,
   body,
+  professional = false,
 }: {
   siteUrl: string;
   title: string;
   intro: string;
   body: string;
+  /** El trámite es de un profesional independiente, no de una empresa. */
+  professional?: boolean;
 }): string {
   return `<!doctype html>
 <html lang="es">
@@ -60,7 +63,7 @@ export function shell({
           Rix<span style="color:#3b82f6">7</span>
         </div>
         <div style="color:#94a3b8;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;margin-top:6px">
-          Alta de empresas
+          ${professional ? 'Alta profesional' : 'Alta de empresas'}
         </div>
       </div>
       <div style="padding:26px 24px 8px">
@@ -70,7 +73,7 @@ export function shell({
       <div style="padding:18px 24px 28px">${body}</div>
       <div style="background:#f8fafc;border-top:1px solid #e2e8f0;padding:16px 24px">
         <p style="margin:0;color:#94a3b8;font-size:11px;line-height:1.7">
-          Recibes este correo porque una empresa inició su alta en Rix7.
+          ${professional ? 'Recibes este correo porque iniciaste tu registro profesional en Rix7.' : 'Recibes este correo porque una empresa inició su alta en Rix7.'}
           <br />
           <a href="${siteUrl}/legal/privacidad" style="color:#64748b">Privacidad</a>
           ·
@@ -96,10 +99,12 @@ export function buildKybReceivedEmail({
   legalName,
   contactName,
   siteUrl,
+  professional = false,
 }: {
   legalName: string;
   contactName: string;
   siteUrl: string;
+  professional?: boolean;
 }): BuiltKybEmail {
   const first = contactName.trim().split(/\s+/)[0] || '';
   const greeting = first ? `Hola ${first},` : 'Hola,';
@@ -114,20 +119,34 @@ export function buildKybReceivedEmail({
     'La evaluación es automática y ya está en curso. No tienes que hacer nada por ahora:',
     'te escribimos con el resultado.',
     '',
-    'Qué miramos, con los datos que nos entregaste:',
-    '- el RUT y el registro comercial,',
-    '- el sitio web y el correo corporativo,',
-    '- el alcance y las regiones donde trabajas.',
-    '',
-    'Y con los datos que conseguimos por nuestra cuenta:',
-    '- la actividad y la dotación de la empresa en el SII,',
-    '- la reputación pública y las menciones en la web,',
-    '- si el correo pertenece al dominio del sitio.',
+    ...(professional
+      ? [
+          'Qué miramos, con los datos que nos entregaste:',
+          '- el RUT,',
+          '- el correo y, si lo tienes, el sitio web,',
+          '- el alcance y las regiones donde trabajas.',
+          '',
+          'No necesitas dominio propio ni correo corporativo: un correo personal es válido.',
+          '',
+          'Y con los datos que conseguimos por nuestra cuenta:',
+          '- la reputación pública y las menciones en la web.',
+        ]
+      : [
+          'Qué miramos, con los datos que nos entregaste:',
+          '- el RUT y el registro comercial,',
+          '- el sitio web y el correo corporativo,',
+          '- el alcance y las regiones donde trabajas.',
+          '',
+          'Y con los datos que conseguimos por nuestra cuenta:',
+          '- la actividad y la dotación de la empresa en el SII,',
+          '- la reputación pública y las menciones en la web,',
+          '- si el correo pertenece al dominio del sitio.',
+        ]),
     '',
     'Si necesitamos algún dato adicional, te lo pediremos en un solo correo con preguntas',
     'concretas y un enlace para responderlas.',
     '',
-    'Rix7 — Alta de empresas',
+    professional ? 'Rix7 — Alta profesional' : 'Rix7 — Alta de empresas',
     siteUrl,
   ].join('\n');
 
@@ -136,21 +155,28 @@ export function buildKybReceivedEmail({
     text,
     html: shell({
       siteUrl,
+      professional,
       title: 'Recibimos tu solicitud',
       intro: `${escapeHtml(greeting)} recibimos la solicitud de <strong>${escapeHtml(legalName)}</strong> y ya está en evaluación. La evaluación es automática y no necesitas hacer nada por ahora.`,
       body: `
         ${stage?.html ?? ''}
         <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:14px 16px;color:#1e3a8a;font-size:13px;line-height:1.6">
           <strong style="display:block;margin-bottom:6px">Con los datos que nos entregaste</strong>
-          El RUT y el registro comercial, el sitio web, el correo corporativo, el alcance y las
+          ${professional
+            ? `El RUT, el correo y, si lo tienes, el sitio web, el alcance y las regiones donde
+          trabajas.<br><br>No necesitas dominio propio ni correo corporativo: un correo personal es
+          válido.
+          <strong style="display:block;margin:12px 0 6px">Con los datos que conseguimos por nuestra cuenta</strong>
+          La reputación pública y las menciones en la web.`
+            : `El RUT y el registro comercial, el sitio web, el correo corporativo, el alcance y las
           regiones donde trabajas.
           <strong style="display:block;margin:12px 0 6px">Con los datos que conseguimos por nuestra cuenta</strong>
           La actividad y la dotación de la empresa en el SII, la reputación pública y las menciones
-          en la web, y si el correo pertenece al dominio del sitio.
+          en la web, y si el correo pertenece al dominio del sitio.`}
         </div>
         <p style="margin:18px 0 0;color:#64748b;font-size:12px;line-height:1.6">
           Si hace falta un dato, te lo pedimos en un correo con preguntas concretas y un enlace para
-          responderlas. No compartas este correo: identifica el trámite de tu empresa.
+          responderlas. No compartas este correo: identifica ${professional ? 'tu registro' : 'el trámite de tu empresa'}.
         </p>`,
     }),
   };
@@ -162,12 +188,14 @@ export function buildKybPendingEmail({
   questions,
   token,
   siteUrl,
+  professional = false,
 }: {
   legalName: string;
   contactName: string;
   questions: KybQuestion[];
   token: string;
   siteUrl: string;
+  professional?: boolean;
 }): BuiltKybEmail {
   const link = kybAccessUrl(siteUrl, token);
   const first = contactName.trim().split(/\s+/)[0] || '';
@@ -192,7 +220,7 @@ export function buildKybPendingEmail({
     '',
     'Cuando envíes tus respuestas, la evaluación se repite automáticamente.',
     '',
-    'Rix7 — Alta de empresas',
+    professional ? 'Rix7 — Alta profesional' : 'Rix7 — Alta de empresas',
     siteUrl,
   ].join('\n');
 
@@ -210,6 +238,7 @@ export function buildKybPendingEmail({
     text,
     html: shell({
       siteUrl,
+      professional,
       title: 'Necesitamos algunos datos',
       intro: `${escapeHtml(greeting)} para continuar con el alta de <strong>${escapeHtml(legalName)}</strong> necesitamos que aclares estos puntos.`,
       body: `
@@ -237,11 +266,13 @@ export function buildKybAcceptedEmail({
   siteUrl,
   plan,
   captacionMonthlyClp = null,
+  professional = false,
 }: {
   legalName: string;
   contactName: string;
   token: string;
   siteUrl: string;
+  professional?: boolean;
   /**
    * El plan de la propuesta aceptada, con los montos que el candidato ya vio.
    *
@@ -285,15 +316,18 @@ export function buildKybAcceptedEmail({
     'enlace para entrar. El alta queda cerrada en ese mismo paso; el pago del período se',
     'registra por separado y no condiciona el acceso.',
     '',
-    'Rix7 — Alta de empresas',
+    professional ? 'Rix7 — Alta profesional' : 'Rix7 — Alta de empresas',
     siteUrl,
   ].join('\n');
 
   return {
-    subject: `Tu empresa fue aceptada: confirma tu plan en Rix7 (${legalName})`,
+    subject: professional
+      ? `Tu registro fue aceptado: confirma tu plan en Rix7 (${legalName})`
+      : `Tu empresa fue aceptada: confirma tu plan en Rix7 (${legalName})`,
     text,
     html: shell({
       siteUrl,
+      professional,
       title: '¡Solicitud aceptada!',
       intro: `${escapeHtml(greeting)} <strong>${escapeHtml(legalName)}</strong> quedó aceptada en la verificación. Confirma el plan de tu propuesta.`,
       body: `
@@ -317,7 +351,7 @@ export function buildKybAcceptedEmail({
         </div>
         <p style="margin:14px 0 0;color:#64748b;font-size:12px;line-height:1.6">
           El enlace vale 7 días. Al confirmar el plan habilitamos el acceso al panel de
-          publicaciones de tu empresa y el alta queda cerrada en ese mismo paso; el pago del
+          ${professional ? 'tus publicaciones' : 'publicaciones de tu empresa'} y el alta queda cerrada en ese mismo paso; el pago del
           período se registra por separado y no condiciona el acceso.
         </p>`,
     }),
@@ -352,11 +386,13 @@ export function buildKybRejectedEmail({
   contactName,
   reason,
   siteUrl,
+  professional = false,
 }: {
   legalName: string;
   contactName: string;
   reason: string;
   siteUrl: string;
+  professional?: boolean;
 }): BuiltKybEmail {
   const first = contactName.trim().split(/\s+/)[0] || '';
   const greeting = first ? `Hola ${first},` : 'Hola,';
@@ -372,7 +408,7 @@ export function buildKybRejectedEmail({
     'Si crees que hay un error o tienes antecedentes que no consideramos, responde este',
     'correo y lo revisamos.',
     '',
-    'Rix7 — Alta de empresas',
+    professional ? 'Rix7 — Alta profesional' : 'Rix7 — Alta de empresas',
     siteUrl,
   ].join('\n');
 
@@ -381,6 +417,7 @@ export function buildKybRejectedEmail({
     text,
     html: shell({
       siteUrl,
+      professional,
       title: 'No pudimos continuar con el alta',
       intro: `${escapeHtml(greeting)} revisamos la solicitud de <strong>${escapeHtml(legalName)}</strong> y, por ahora, no podemos darle curso.`,
       body: `
@@ -399,9 +436,11 @@ export function buildKybRejectedEmail({
 export function buildKybEvaluatingEmail({
   legalName,
   siteUrl,
+  professional = false,
 }: {
   legalName: string;
   siteUrl: string;
+  professional?: boolean;
 }): BuiltKybEmail {
   const stage = applicantStage('En_Evaluacion');
 
@@ -411,11 +450,12 @@ export function buildKybEvaluatingEmail({
       ...(stage ? [stage.text, ''] : []),
       `Recibimos las respuestas de ${legalName}. La evaluación se está revisando automáticamente y te escribimos con el resultado.`,
       '',
-      'Rix7 — Alta de empresas',
+      professional ? 'Rix7 — Alta profesional' : 'Rix7 — Alta de empresas',
       siteUrl,
     ].join('\n'),
     html: shell({
       siteUrl,
+      professional,
       title: 'Recibimos tus respuestas',
       intro: `La evaluación de <strong>${escapeHtml(legalName)}</strong> se está revisando con la información que enviaste. Te escribimos con el resultado.`,
       body: stage?.html ?? '',
@@ -445,12 +485,14 @@ export function buildKybQualifiedEmail({
   plans,
   captacionMonthlyClp,
   planUrl,
+  professional = false,
 }: {
   legalName: string;
   contactName: string;
   siteUrl: string;
   /** Perfil de socio del registro, para nombrarlo en el correo. */
   profileLabel: string;
+  professional?: boolean;
   /** Los tres planes del catálogo con los montos de Planes. */
   plans: readonly PlanOption[];
   /** Suscripción Captación Activa del perfil, en pesos por mes. */
@@ -476,8 +518,10 @@ export function buildKybQualifiedEmail({
     greeting,
     '',
     ...(stage ? [stage.text, ''] : []),
-    `La solicitud de ${legalName} quedó aceptada y calificada: pasó la verificación de`,
-    'identidad, registro comercial y reputación.',
+    professional
+      ? `Tu registro (${legalName}) quedó aceptado y calificado: pasó la verificación de identidad y reputación.`
+      : `La solicitud de ${legalName} quedó aceptada y calificada: pasó la verificación de`,
+    ...(professional ? [] : ['identidad, registro comercial y reputación.']),
     '',
     `Perfil de socio: ${profileLabel}`,
     '',
@@ -498,7 +542,7 @@ export function buildKybQualifiedEmail({
     'Elige tu plan acá (el enlace vale 7 días):',
     planUrl,
     '',
-    'Rix7 — Alta de empresas',
+    professional ? 'Rix7 — Alta profesional' : 'Rix7 — Alta de empresas',
     siteUrl,
   ].join('\n');
 
@@ -525,12 +569,17 @@ export function buildKybQualifiedEmail({
     .join('');
 
   return {
-    subject: `Tu empresa quedó calificada: elige tu plan (${legalName})`,
+    subject: professional
+      ? `Tu registro quedó calificado: elige tu plan (${legalName})`
+      : `Tu empresa quedó calificada: elige tu plan (${legalName})`,
     text,
     html: shell({
       siteUrl,
-      title: 'Tu empresa quedó calificada',
-      intro: `${escapeHtml(greeting)} <strong>${escapeHtml(legalName)}</strong> quedó aceptada y pasó la verificación de identidad y reputación. Perfil de socio: <strong>${escapeHtml(profileLabel)}</strong>.`,
+      professional,
+      title: professional ? 'Tu registro quedó calificado' : 'Tu empresa quedó calificada',
+      intro: professional
+        ? `${escapeHtml(greeting)} <strong>${escapeHtml(legalName)}</strong> quedó aceptado y pasó la verificación de identidad y reputación. Perfil de socio: <strong>${escapeHtml(profileLabel)}</strong>.`
+        : `${escapeHtml(greeting)} <strong>${escapeHtml(legalName)}</strong> quedó aceptada y pasó la verificación de identidad y reputación. Perfil de socio: <strong>${escapeHtml(profileLabel)}</strong>.`,
       body: `
         ${stage?.html ?? ''}
         <p style="margin:0 0 12px;color:#0f172a;font-size:13px;line-height:1.65">
@@ -574,6 +623,7 @@ export function buildKybCaptacionEmail({
   monthlyClp,
   ventas,
   arriendos,
+  professional = false,
 }: {
   legalName: string;
   contactName: string;
@@ -582,6 +632,7 @@ export function buildKybCaptacionEmail({
   monthlyClp: number;
   ventas: readonly LeadBracket[];
   arriendos: readonly LeadBracket[];
+  professional?: boolean;
 }): BuiltKybEmail {
   const first = contactName.trim().split(/\s+/)[0] || '';
   const greeting = first ? `Hola ${first},` : 'Hola,';
@@ -615,7 +666,7 @@ export function buildKybCaptacionEmail({
     'Puedes pausar la captación cuando quieras escribiéndonos; la suscripción de',
     'publicaciones sigue igual.',
     '',
-    'Rix7 — Alta de empresas',
+    professional ? 'Rix7 — Alta profesional' : 'Rix7 — Alta de empresas',
     siteUrl,
   ].join('\n');
 
@@ -635,6 +686,7 @@ export function buildKybCaptacionEmail({
     text,
     html: shell({
       siteUrl,
+      professional,
       title: 'Tu plan de captación, en detalle',
       intro: `${escapeHtml(greeting)} activamos la captación de <strong>${escapeHtml(legalName)}</strong>. Tiene tres componentes y así se cobra cada uno.`,
       body: `
@@ -702,6 +754,7 @@ export function buildKybProposalEmail({
   note,
   token,
   siteUrl,
+  professional = false,
 }: {
   legalName: string;
   contactName: string;
@@ -711,6 +764,7 @@ export function buildKybProposalEmail({
   note: string | null;
   token: string;
   siteUrl: string;
+  professional?: boolean;
 }): BuiltKybEmail {
   const link = kybProposalUrl(siteUrl, token);
   const first = contactName.trim().split(/\s+/)[0] || '';
@@ -738,7 +792,7 @@ export function buildKybProposalEmail({
     '',
     'Si los números no te sirven, desde el mismo enlace nos lo dices.',
     '',
-    'Rix7 — Alta de empresas',
+    professional ? 'Rix7 — Alta profesional' : 'Rix7 — Alta de empresas',
     siteUrl,
   ].join('\n');
 
@@ -747,6 +801,7 @@ export function buildKybProposalEmail({
     text,
     html: shell({
       siteUrl,
+      professional,
       title: 'Tu propuesta comercial',
       intro: `${escapeHtml(greeting)} preparamos la propuesta para <strong>${escapeHtml(legalName)}</strong>.`,
       body: `
@@ -789,16 +844,18 @@ export function buildKybActivatedEmail({
   panelUrl,
   magicLink,
   siteUrl,
+  professional = false,
 }: {
   legalName: string;
   planName: string;
   panelUrl: string;
   magicLink?: string;
   siteUrl: string;
+  professional?: boolean;
 }): BuiltKybEmail {
   const accessLine = magicLink
     ? `Entra directo con este enlace de un solo uso:\n${magicLink}`
-    : `Entra con el correo de la empresa desde ${panelUrl}`;
+    : `Entra con el correo con el que te registraste desde ${panelUrl}`;
 
   const stage = applicantStage('Alta');
 
@@ -814,7 +871,7 @@ export function buildKybActivatedEmail({
     'Desde el panel puedes publicar propiedades, editar tus fichas y ver los contactos que',
     'recibes. El enlace de acceso es personal: no lo reenvíes.',
     '',
-    'Rix7 — Alta de empresas',
+    professional ? 'Rix7 — Alta profesional' : 'Rix7 — Alta de empresas',
     siteUrl,
   ].join('\n');
 
@@ -825,6 +882,7 @@ export function buildKybActivatedEmail({
     text,
     html: shell({
       siteUrl,
+      professional,
       title: 'Tu panel está listo',
       intro: `El alta de <strong>${escapeHtml(legalName)}</strong> quedó completa con el plan <strong>${escapeHtml(planName)}</strong>.`,
       body: `
@@ -860,6 +918,7 @@ export function buildKybReminderEmail({
   link,
   siteUrl,
   closingInDays,
+  professional = false,
 }: {
   legalName: string;
   contactName: string;
@@ -868,6 +927,7 @@ export function buildKybReminderEmail({
   siteUrl: string;
   /** Días que faltan para el cierre automático; se omite si no aplica. */
   closingInDays?: number;
+  professional?: boolean;
 }): BuiltKybEmail {
   const first = contactName.trim().split(/\s+/)[0] || '';
   const greeting = first ? `Hola ${first},` : 'Hola,';
@@ -914,7 +974,7 @@ export function buildKybReminderEmail({
     '',
     closing,
     '',
-    'Rix7 — Alta de empresas',
+    professional ? 'Rix7 — Alta profesional' : 'Rix7 — Alta de empresas',
     siteUrl,
   ].join('\n');
 
@@ -923,6 +983,7 @@ export function buildKybReminderEmail({
     text,
     html: shell({
       siteUrl,
+      professional,
       title: copy.title,
       intro: `${escapeHtml(greeting)} te escribimos de nuevo porque ${escapeHtml(copy.body)}`,
       body: `

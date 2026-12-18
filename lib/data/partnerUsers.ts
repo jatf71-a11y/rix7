@@ -554,7 +554,9 @@ async function listAuthUsers(
   admin: ReturnType<typeof createServiceRoleClient>
 ): Promise<AuthUserRow[]> {
   const all: AuthUserRow[] = [];
-  for (let page = 1; page <= 10; page += 1) {
+  // Se leen todas las cuentas: una invitación puede corresponder a cualquiera
+  // de ellas, y cortar a 10.000 dejaría invitaciones sin reconciliar.
+  for (let page = 1; page <= 100; page += 1) {
     const { data } = await admin.auth.admin.listUsers({ page, perPage: 1000 });
     const users = (data?.users ?? []) as AuthUserRow[];
     all.push(...users);

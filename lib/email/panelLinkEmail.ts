@@ -24,17 +24,19 @@ export function buildPanelLinkEmail({
   companyName,
   panelUrl,
   siteUrl,
+  professional = false,
 }: {
   companyName: string;
   panelUrl: string;
   siteUrl: string;
+  professional?: boolean;
 }): BuiltPanelLinkEmail {
   const text = [
     `Este es el enlace directo a tu panel de ${companyName} en Rix7:`,
     '',
     panelUrl,
     '',
-    'Entra con la cuenta que vinculamos a tu corredora. Desde ahí publicas propiedades,',
+    'Entra con la cuenta con la que te registraste en Rix7. Desde ahí publicas propiedades,',
     'ves los contactos que llegan y administras tu cuenta.',
     '',
     'Guarda el enlace en favoritos: no hace falta pasar por el botón del portal.',
@@ -48,11 +50,12 @@ export function buildPanelLinkEmail({
     text,
     html: shell({
       siteUrl,
+      professional,
       title: 'Tu panel en Rix7',
       intro: `Este es el enlace directo a tu panel de <strong>${escapeHtml(companyName)}</strong>.`,
       body: `
         <p style="margin:0 0 14px;color:#334155;font-size:14px;line-height:1.7">
-          Entra con la cuenta que vinculamos a tu corredora. Desde ahí publicas propiedades,
+          Entra con la cuenta con la que te registraste en Rix7. Desde ahí publicas propiedades,
           ves los contactos que llegan y administras tu cuenta.
         </p>
         <div style="margin:22px 0 0">

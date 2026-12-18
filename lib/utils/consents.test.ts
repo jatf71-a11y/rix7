@@ -108,9 +108,21 @@ describe('normalizeSignup', () => {
     expect(result).toEqual({ ok: false, error: 'El teléfono no tiene un formato válido.' });
   });
 
+  it('normaliza un teléfono chileno escrito sin +56', () => {
+    const result = normalizeSignup({ ...validInput, phone: '9 8765 4321' });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.signup.phone).toBe('+56 9 8765 4321');
+  });
+
   it('exige nombre', () => {
     const result = normalizeSignup({ ...validInput, name: '   ' });
     expect(result).toEqual({ ok: false, error: 'Falta el nombre.' });
+  });
+
+  it('rechaza un nombre de un solo carácter', () => {
+    const result = normalizeSignup({ ...validInput, name: 'A' });
+    expect(result).toEqual({ ok: false, error: 'El nombre es demasiado corto.' });
   });
 
   it('rechaza cuerpos que no son un objeto', () => {

@@ -14,6 +14,7 @@ import {
 } from '@/lib/data/propertiesStore';
 import { revalidatePublicationSurfaces } from '@/lib/data/publicSurfaces';
 import { situacionDePartner } from '@/lib/data/cobranzaStore';
+import { clientIpFrom, createRateLimiter } from '@/lib/utils/rateLimit';
 import { syncPartnerCca } from '@/lib/data/ccaLedger';
 
 // Panel del socio: las cuatro operaciones exigen rol member/admin **y** una
@@ -59,8 +60,19 @@ async function syncCca(partnerId: string) {
 /** Sin caché: cada socio ve las suyas y el listado cambia con cada escritura. */
 const NO_STORE = { headers: { 'Cache-Control': 'no-store' } };
 
+const RATE_LIMIT_MAX = 60;
+const RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const rateLimiter = createRateLimiter({ max: RATE_LIMIT_MAX, windowMs: RATE_LIMIT_WINDOW_MS });
+
 // GET /api/partner/properties — publicaciones de la corredora vinculada
-export async function GET() {
+export async function GET(request: NextRequest) {
+  if (rateLimiter.isLimited(clientIpFrom(request.headers))) {
+    return NextResponse.json(
+      { success: false, error: 'Demasiadas solicitudes. Intenta de nuevo en un minuto.' },
+      { status: 429, headers: { 'Retry-After': '60' } }
+    );
+  }
+
   const guard = await requireMember();
   if (!guard.ok) return guard.response;
 
@@ -74,6 +86,13 @@ export async function GET() {
 
 // POST /api/partner/properties — alta de una publicación
 export async function POST(request: NextRequest) {
+  if (rateLimiter.isLimited(clientIpFrom(request.headers))) {
+    return NextResponse.json(
+      { success: false, error: 'Demasiadas solicitudes. Intenta de nuevo en un minuto.' },
+      { status: 429, headers: { 'Retry-After': '60' } }
+    );
+  }
+
   const guard = await requireMember();
   if (!guard.ok) return guard.response;
 
@@ -130,6 +149,13 @@ export async function POST(request: NextRequest) {
 
 // PUT /api/partner/properties — edición de una publicación propia
 export async function PUT(request: NextRequest) {
+  if (rateLimiter.isLimited(clientIpFrom(request.headers))) {
+    return NextResponse.json(
+      { success: false, error: 'Demasiadas solicitudes. Intenta de nuevo en un minuto.' },
+      { status: 429, headers: { 'Retry-After': '60' } }
+    );
+  }
+
   const guard = await requireMember();
   if (!guard.ok) return guard.response;
 
@@ -167,6 +193,13 @@ export async function PUT(request: NextRequest) {
 
 // DELETE /api/partner/properties?id=xxx — baja de una publicación propia
 export async function DELETE(request: NextRequest) {
+  if (rateLimiter.isLimited(clientIpFrom(request.headers))) {
+    return NextResponse.json(
+      { success: false, error: 'Demasiadas solicitudes. Intenta de nuevo en un minuto.' },
+      { status: 429, headers: { 'Retry-After': '60' } }
+    );
+  }
+
   const guard = await requireMember();
   if (!guard.ok) return guard.response;
 

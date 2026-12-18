@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { AlertCircle } from 'lucide-react';
 
 import { hashKybToken, isKybTokenShape } from '@/lib/kyb/tokens';
+import { isKybStatus } from '@/lib/kyb/status';
 import { findSolicitudByAnswerToken } from '@/lib/data/solicitudesStore';
 import {
   SOLICITUD_REVIEW_KEYS,
@@ -72,12 +73,13 @@ export default async function ResponderPage({
     );
   }
 
-  if (solicitud.status !== 'Pendiente_Informacion') {
+  const currentStatus = isKybStatus(solicitud.status) ? solicitud.status : 'Recibida';
+  if (currentStatus !== 'Pendiente_Informacion') {
     return (
       <div className="bg-slate-50 py-16">
         <div className="mx-auto max-w-5xl px-4">
           <StageProgress
-            status={solicitud.status}
+            status={currentStatus}
             className="mx-auto mb-4 max-w-xl rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm"
           />
           <Notice

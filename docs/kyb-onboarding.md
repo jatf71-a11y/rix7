@@ -22,7 +22,7 @@ Propuesta_Comercial → Alta → Operando            Rechazada
 | `Calificado` | Pasó la verificación y el equipo le prepara la propuesta comercial. Antes esta etapa se llamaba «Alta», que era mentira: nadie estaba dado de alta. |
 | `Propuesta_Comercial` | Hay una propuesta con plan y precios enviada; la pelota la tiene el candidato, que la acepta o la rechaza desde su enlace. |
 | `Alta` | El candidato aceptó: elige plan y se ejecuta el alta en el sistema (ficha y cuenta). Todavía no es cliente activo. |
-| `Operando` | Terminal: el alta terminó **y** el período está pagado. Es la columna de clientes activos, y la única que la cobranza considera al día. |
+| `Operando` | Terminal: el alta terminó —plan confirmado, CCA autorizado y panel habilitado— al confirmar en `/api/kyb/activate`. Es la columna de clientes activos; el pago del período se controla en Cobranza y la morosidad es lo que suspende la publicación. |
 | `Rechazada` | Terminal: no prosperó —lo rechazó el equipo o el candidato— y no se vuelve a evaluar. |
 
 Las transiciones válidas viven en [`lib/kyb/status.ts`](../lib/kyb/status.ts) y
@@ -77,17 +77,28 @@ curl -X POST https://rix7.cl/api/kyb \
 
 ## Registro público
 
-`/registro/corredora` y `/registro/inmobiliaria` crean una solicitud evaluada: el
-formulario manda a `POST /api/kyb` y la pantalla de cierre muestra el resultado
-—aceptada, o las preguntas concretas que faltan aclarar— en vez de un «te
-contactamos» genérico. El siguiente paso (elegir plan o responder) viaja al
-correo con un token nuevo.
+`/registro/corredora`, `/registro/inmobiliaria` y `/registro/agente` crean una
+solicitud evaluada: el formulario manda a `POST /api/kyb` y la pantalla de
+cierre muestra el resultado —aceptada, o las preguntas concretas que faltan
+aclarar— en vez de un «te contactamos» genérico. El siguiente paso (elegir plan o
+responder) viaja al correo con un token nuevo. Los tres perfiles usan
+`usesKybFlow` en [`lib/kyb/registration.ts`](../lib/kyb/registration.ts) y pasan
+por el mismo motor de seriedad: RUT y registro, nombre, reputación, sitio,
+correo/MX y verificación de deudas. El registro legado por `/api/solicitudes`
+solo se conserva para fichas históricas.
 
 Un **profesional independiente** (el `kind` que en la base sigue siendo `agente`)
-sigue entrando por `/api/solicitudes`: es una persona
-natural, sin razón social ni dominio que verificar, y su registro es un contacto
-para el equipo. `usesKybFlow` en [`lib/kyb/registration.ts`](../lib/kyb/registration.ts)
-es la única regla que separa los dos caminos.
+es una persona natural: su nombre identifica el alta y no se le pide razón social
+ni dotación. Su correo **puede ser personal** (Gmail, Hotmail, Outlook, etc.) y
+no necesita dominio propio; si tiene un dominio propio, también se acepta y se
+evalúa como tal. En el formulario las dos preguntas de sitio y correo son
+opcionales, y el texto explica que Gmail sirve. En el alta KYB el puente
+convierte un «correo de empresa» con proveedor personal en correo personal, y
+`normalizeKybApplication` acepta esos correos cuando `registrationKind` es
+`agente` (mantiene el rechazo para corredora e inmobiliaria). El motor no pide
+dotación a una persona natural; las ausencias declaradas de sitio o correo
+propio advierten y bajan el puntaje sin bloquear, y los correos del profesional
+usan «Alta profesional» en vez de «Alta de empresas».
 
 ## Panel del equipo
 
@@ -146,10 +157,12 @@ Recibida → En_Evaluacion → (Pendiente_Informacion →) Aceptada
   alta, con la cartera del socio (ver *El CCA se determina después del alta*).
   Aceptar mueve a **Alta** y emite el token para elegir plan; rechazar cierra la
   solicitud como `Rechazada`.
-- **Alta** — la empresa ya aceptó: elige plan y se le crea la ficha y la cuenta
-  (`provisioning`). El panel queda habilitado, pero **no** es cliente activo.
-- **Operando** — el alta terminó **y** el período está pagado. Lo mueve la
-  cobranza al registrar el pago.
+- **Alta** — la empresa ya aceptó: elige plan, autoriza el CCA y se le crea la
+  ficha y la cuenta (`provisioning`).
+- **Operando** — el alta terminó: `activateKybPlan` lo deja en `Operando` al
+  confirmar plan y CCA con el panel habilitado. El cobro del período se controla
+  aparte en Cobranza; las altas antiguas que seguían en `Alta` pasan a `Operando`
+  cuando la cobranza registra su primer pago.
 
 El historial de propuestas vive en `kyb_applications.proposal` (JSONB, una por
 ronda): renegociar agrega, no borra. La solicitud guarda también `partner_id`,
@@ -196,7 +209,10 @@ el monto mensual de su CCA (ver *La autorización del CCA y su cuenta corriente*
 El correo de calificación lo manda también el puente registro→alta
 (`notifyQualifiedForApplication`), así un socio aprobado desde Solicitudes recibe
 sus opciones igual que una empresa del formulario, y en el orden del pipeline:
-primero la aprobación, después los planes.
+primero la aprobación, después los planes. Cuando el alta es de un profesional
+independiente, los correos del pipeline dicen «Alta profesional» y hablan de
+«tu registro» en lugar de «tu empresa»; el resto de los contenidos y montos es el
+mismo.
 
 La elección de plan ocurre en `/empresas/plan?token=…` (`chooseKybPlan`): el
 servidor toma el precio de ese plan en **Planes**, guarda la propuesta en el
@@ -212,8 +228,9 @@ La sección **Cobranza** (`/admin/cobranza`) es el control de la suscripción.
 (día 10), pago y nota; el estado **no** se guarda, se deriva de la fecha y del
 pago, con 5 días de gracia (`lib/data/cobranza.ts`).
 
-Registrar un pago hace dos cosas: marca el período y, si el socio estaba en
-`Alta`, la mueve a `Operando`. La **morosidad** es distinta de «vencido»: la
+Registrar un pago hace dos cosas: marca el período y, si el socio seguía en
+`Alta` (altas anteriores a la activación directa), lo mueve a `Operando`. Las
+altas nuevas ya nacen en `Operando`. La **morosidad** es distinta de «vencido»: la
 confirma el equipo (`partners.moroso`, `moroso_desde`, `moroso_nota`) y mientras
 esté activa:
 
@@ -233,17 +250,22 @@ dos viajan en la misma fila de `plan_settings` (migración `0030_plan_settings`)
 **Planes de Suscripción** (lo de siempre) y **Planes de Captación** (pagar por
 recibir leads).
 
-**Planes de Suscripción** guarda el precio de cada **perfil** de socio: alta inicial,
-mensualidad base y usuarios incluidos. Sin fila guardada se usan los valores de
-partida de [`lib/kyb/planPricing.ts`](../lib/kyb/planPricing.ts) —profesional
-$19.990 / $14.990 / 1 usuario; corredora $49.990 / $39.990 / 5; inmobiliaria
-$99.990 / $99.990 / 15—, así que la pantalla abre con lo que definió el equipo.
+**Planes de Suscripción** guarda el precio de cada **plan** del catálogo —básico,
+profesional y premium—: alta inicial, mensualidad base y usuarios incluidos. Los
+perfiles (profesional, corredora, inmobiliaria) conservan su precio para la
+**captación** y como base de migración de las filas anteriores. Sin fila guardada
+se usan los valores de partida de
+[`lib/kyb/planPricing.ts`](../lib/kyb/planPricing.ts) —Básico $19.990 / $14.990 /
+1 usuario; Profesional $49.990 / $39.990 / 5; Premium $99.990 / $99.990 / 20—,
+así que la pantalla abre con lo que definió el equipo. Una fila de versión
+anterior a la 6 deriva el precio de cada plan del perfil equivalente
+(profesional → Básico, corredora → Profesional, inmobiliaria → Premium).
 
 El **CCA** es la suma de todas las publicaciones de un socio, en UF, y se pasa a
-pesos con `$CCA = CCA × valor de la UF ÷ 1.000.000 × %CCA`; el resultado **es el
-monto en pesos**. Con el `%CCA` de partida (100) el factor queda en 1.000.000 y
-el monto es el valor de la cartera en pesos: una cartera de $180 millones paga
-$180 al mes. No se guarda: depende del stock publicado de cada socio y de la UF
+pesos con `$CCA = CCA × valor de la UF ÷ 1.000.000 × %CCA ÷ 100`; el resultado
+**es el monto en pesos**. El `÷ 100` convierte el porcentaje a fracción. Con el
+`%CCA` de partida (100) el factor queda en 1.000.000 y el monto es el valor de la
+cartera en pesos: una cartera de $180 millones paga $180 al mes. No se guarda: depende del stock publicado de cada socio y de la UF
 del día, que se trae de `/api/indicators`. La cuenta vive en `ccaAmountClp`.
 
 El `÷ 1.000.000` es el **factor**, y el **%CCA** lo ajusta desde el panel: es un
@@ -335,28 +357,30 @@ lo que se ajusta es lo que se cobra dentro de cada uno. La validación exige que
 los tramos sean corridos, que empiecen en 0 y que solo el último quede sin tope:
 un lead que no caiga en ningún tramo —o en dos— no tiene precio, y eso no puede
 descubrirse al cobrar. Los valores viven en `DEFAULT_LEAD_BRACKETS` y la fila
-guardada de una versión anterior entra con ellos (`PLAN_PRICING_VERSION` 4).
+guardada de una versión anterior entra con ellos (`PLAN_PRICING_VERSION` actual: 6).
 
 El precio configurado **es** el que se cobra en el alta. El catálogo de
 [`lib/kyb/plans.ts`](../lib/kyb/plans.ts) ya no tiene precios ni cupo de
 publicaciones: solo nombres, usuarios y beneficios. No hay cupo porque no se
 cobra por publicación —lo que se factura sobre la cartera es el CCA—, así que
 ningún plan limita cuántas propiedades puede publicar un socio. Los montos salen
-de `plan_settings` por
-perfil, y `altaPlanSummary` arma lo que la empresa confirma en el paso de plan:
-el plan de la propuesta aceptada con sus montos —los del correo de la propuesta—
-y, si la solicitud llegó al alta sin propuesta, los de Planes para su perfil. Por
-eso el paso dejó de ofrecer los tres planes: cambiarlos ahí invalidaría lo que
-el candidato ya aceptó.
+de `plan_settings` según el **plan**, y `altaPlanSummary` arma lo que la empresa
+confirma en el paso de plan: el plan de la propuesta aceptada con sus montos
+—los del correo de la propuesta— y, si la solicitud llegó al alta sin propuesta,
+los del plan guardado en la solicitud (o del plan de partida si no hay). Por eso
+el paso dejó de ofrecer los tres planes: cambiarlos ahí invalidaría lo que el
+candidato ya aceptó.
 
 ### Los registros de socios también se evalúan solos
 
-Un registro de corredora, inmobiliaria o profesional independiente que llega por
-`/registro/*` o
-`/publicar/agente` no espera a que alguien lo mire: al guardarse corre el motor
-de [`lib/data/solicitudEvaluation.ts`](../lib/data/solicitudEvaluation.ts) y el
+Un registro de **profesional independiente** (`agente`) que llega por
+`/registro/agente` o `/publicar/agente` no espera a que alguien lo mire: al
+guardarse corre el motor de
+[`lib/data/solicitudEvaluation.ts`](../lib/data/solicitudEvaluation.ts) y el
 autómata de [`lib/data/solicitudAutopilot.ts`](../lib/data/solicitudAutopilot.ts)
-lo mueve en la misma corrida.
+lo mueve en la misma corrida. Las corredoras e inmobiliarias nuevas ya no pasan
+por este camino: entran al alta KYB (`usesKybFlow`). El motor de solicitudes
+sigue evaluando fichas históricas y altas que lleguen por `/api/solicitudes`.
 
 | Verificación | Peso empresa | Peso profesional | Qué mira |
 | --- | --- | --- | --- |
@@ -388,9 +412,11 @@ resuelven por texto.
 Cambia el peso, no el umbral. Para una empresa, el
 correo y el sitio son la mitad de lo que se acredita; para una persona, lo que
 define es su identidad, su alcance y su teléfono. Por eso un **profesional
-independiente** con Gmail y sin sitio se acepta con **90** puntos y sin preguntas
-—no se le pide un dominio que su forma de trabajar no tiene—, mientras que una
-corredora con esas mismas faltas queda en **78** y recibe las dos preguntas.
+independiente** con Gmail y sin sitio se acepta con **92** puntos (con el informe
+de deudas cargado) y sin preguntas —no se le pide un dominio que su forma de
+trabajar no tiene—, mientras que una empresa (corredora o inmobiliaria) que
+entra por este camino con esas mismas faltas queda en **78** y recibe las dos
+preguntas.
 
 Se acepta con 80 puntos o más y sin verificaciones en rojo. Si no, queda en
 `Pendiente_Informacion`, se guardan las preguntas que fallaron y se emite un
@@ -480,15 +506,23 @@ espera creciente: el estado ya avanzó y la persona necesita el enlace.
 
 | Verificación | Peso | Fuente |
 | --- | --- | --- |
-| `tax_rut` | 14 | Módulo 11 local |
-| `tax_registry` | 18 | Adaptador fiscal (SII o simulación) |
-| `reputation` | 14 | Adaptador de búsqueda (o simulación) |
-| `domain_web` | 11 | Dominio informado, alojamiento propio |
-| `email_corporate` | 7 | Proveedor del correo |
-| `email_domain_match` | 7 | Correo vs. sitio |
-| `company_size` | 9 | Dotación y ventas del adaptador fiscal |
+| `tax_rut` | 12 | Módulo 11 local |
+| `tax_registry` | 16 | Adaptador fiscal (SII o simulación) |
+| `reputation` | 13 | Adaptador de búsqueda (o simulación) |
+| `domain_web` | 9 | Dominio informado, alojamiento propio |
+| `email_corporate` | 8 | Proveedor del correo (corporativo si se informó `companyEmail`) |
+| `email_domain_match` | 9 | Correo vs. sitio |
+| `email_mx` | 5 | DNS del dominio del correo (MX o A) |
+| `company_size` | 8 | Dotación y ventas del adaptador fiscal |
 | `debt_report_rut` | 8 | RUT del informe de deudas vs. el de la solicitud |
 | `debt_report` | 12 | Deuda impaga, castigada y antigüedad del informe |
+
+Las verificaciones de correo pesan 22 (antes 14): un correo corporativo con
+dominio que recibe correo es señal de seriedad y baja más el puntaje cuando
+falta. El **correo de la empresa** (`companyEmail`), cuando se informa, es el que
+se evalúa en `email_corporate`, `email_domain_match` y `email_mx`; el de contacto
+puede ser personal. La normalización rechaza como corporativo un proveedor
+personal (Gmail, Hotmail, etc.).
 
 Los pesos suman 100 con el informe cargado; al sumarlo, los siete anteriores se
 reescalaron manteniendo su proporción. El informe es obligatorio desde la primera
@@ -501,8 +535,12 @@ acredita a nadie. La situación de deuda advierte y resta sin bloquear.
 
 Se acepta solo si ninguna verificación falla, no quedan preguntas y el puntaje
 llega a 75. Las respuestas de la empresa suben un escalón las verificaciones
-discutibles (`fail → warn`, `warn → pass`), salvo las fiscales, que se vuelven a
-consultar al registro.
+discutibles (`fail → warn`, `warn → pass`) y **cierran la pregunta**: una vez
+contestada no se vuelve a preguntar. En las fiscales (`tax_*`) y en el informe
+de deudas (`debt_*`) el texto no cambia el hecho —se contrasta con el registro o
+el documento— pero la respuesta queda como hecho y la pregunta se cierra: la
+verificación sigue en fallo y la solicitud queda para revisión del equipo, no en
+un bucle de repreguntas.
 
 ### Preguntas que se pueden contestar
 
@@ -526,8 +564,10 @@ las tres verificaciones que miden presencia corporativa —sitio, correo y
 coincidencia entre los dos— el motor **advierte y baja el puntaje** (84 con todo
 lo demás en orden, por encima del mínimo de 75) en vez de pedirle un dominio que
 su forma de trabajar no tiene. Una corredora o una inmobiliaria con esos mismos
-huecos sí recibe las preguntas: ahí la presencia corporativa es parte de lo que
-se acredita.
+huecos (el dato falta) sí recibe las preguntas: ahí la presencia corporativa es
+parte de lo que se acredita. Si en el registro **declara** que no tiene sitio o
+que el correo es personal, el motor lo toma como un socio básico: advierte, baja
+el puntaje a 87 y no pregunta lo que ya se respondió.
 
 El **tramo de tamaño** se calcula por dotación de trabajadores (micro 1-9, pequeña
 10-49, mediana 50-199, grande 200 o más). Al lado, la ficha muestra la
@@ -539,10 +579,17 @@ personas trabajan en ella.
 
 ## Adaptadores y variables
 
-Sin configuración, ambos adaptadores son **simulados y deterministas** (hash del
-RUT/dominio), así que el flujo completo se puede probar sin claves. La reputación
-sí tiene un proveedor real conectado: con `EXA_API_KEY` la verificación busca en la
-web de verdad, y el detalle de qué cuenta y qué no está en el contrato de abajo.
+Sin configuración, los adaptadores fiscal y de reputación son **simulados y
+deterministas** (hash del RUT/dominio), así que el flujo completo se puede probar
+sin claves. La reputación sí tiene un proveedor real conectado: con `EXA_API_KEY`
+la verificación busca en la web de verdad, y el detalle de qué cuenta y qué no
+está en el contrato de abajo.
+
+El adaptador del correo (`email_mx`) consulta el **DNS real** en producción
+(`NODE_ENV=production`): busca registros MX del dominio evaluado y, si no hay,
+un registro A como respaldo. En desarrollo y pruebas usa una simulación que
+asume que todo dominio válido recibe correo (salvo el TLD reservado `.invalid`).
+`KYB_MAIL_DNS=on` u `off` fuerza el DNS real o la simulación.
 
 | Variable | Uso |
 | --- | --- |
@@ -551,6 +598,7 @@ web de verdad, y el detalle de qué cuenta y qué no está en el contrato de aba
 | `EXA_API_KEY` | Búsqueda real de reputación (Exa). Sin ella, simulación. |
 | `KYB_SEARCH_URL` | Endpoint propio de reputación. Manda sobre `EXA_API_KEY`. |
 | `KYB_SEARCH_API_KEY` | Bearer para ese endpoint propio. |
+| `KYB_MAIL_DNS` | `on` u `off` para forzar la verificación DNS real o la simulación. En producción es real por defecto. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Necesaria para guardar, emitir tokens y habilitar el panel. Sin ella el flujo corre en memoria y la activación responde 502. |
 | `RESEND_API_KEY` | Correos del flujo. Sin ella se responde `email.skipped` (no se finge el envío). |
 
@@ -596,10 +644,12 @@ crea nada de nuevo y responde `already: true`.
 
 ## Alta del panel
 
-`lib/kyb/provisioning.ts` crea (o reutiliza) la ficha en `partners` sin categoría
-—el equipo la clasifica después— y deja la cuenta lista: vincula la existente o
-crea una confirmada, con `role: member` y `partner_id`, más un enlace mágico de
-un solo uso que viaja en el correo.
+`lib/kyb/provisioning.ts` crea (o reutiliza) la ficha en `partners` y deja la
+cuenta lista: vincula la existente o crea una confirmada, con `role: member` y
+`partner_id`, más un enlace mágico de un solo uso que viaja en el correo. Si el
+alta vino de un registro de socio, la ficha guarda su categoría
+(`registration_kind`: corredora, inmobiliaria o agente); en el alta directa por
+API no se inventa ninguna y el equipo la clasifica después.
 
 ## Pantalla de alta
 
@@ -613,7 +663,7 @@ Muestra una cosa a la vez según `POST /api/kyb/access`:
 | `Recibida` / `En_Evaluacion` | El aviso de que la verificación corre sola. |
 | `Pendiente_Informacion` | Las preguntas abiertas, una por verificación, con el formulario para responderlas. |
 | `Propuesta_Comercial` | La propuesta con sus números y los botones de aceptar o rechazar (`/empresas/propuesta`). |
-| `Alta` sin plan | La tarjeta del plan de la propuesta —mensualidad, alta inicial, cupo y usuarios— y una casilla de confirmación que habilita el botón. |
+| `Alta` sin plan | La tarjeta del plan de la propuesta —mensualidad, alta inicial y usuarios— y una casilla de confirmación que habilita el botón. |
 | `Operando` | El acceso al panel y el plan registrado. |
 
 Después de responder o activar la pantalla **no vuelve a consultar** con el

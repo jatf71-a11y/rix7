@@ -622,7 +622,7 @@ export default function AdminPlanesPage() {
                   ? 'Escribe el CCA, el valor de la UF y el %CCA.'
                   : `${formatDecimalInput(ccaValue.uf)} × $${formatDecimalInput(
                       ccaValue.rate
-                    )} ÷ 1.000.000 × ${formatDecimalInput(ccaValue.pct)} %`}
+                    )} ÷ 1.000.000 × ${formatDecimalInput(ccaValue.pct)} % ÷ 100`}
               </p>
             </div>
           </div>

@@ -16,6 +16,8 @@
  */
 
 /** Identificadores estables: son los que viajan a la API y quedan registrados. */
+import { formatChilePhone, normalizeChilePhone } from './phone';
+
 export type ConsentId = 'personal_data' | 'terms' | 'marketing' | 'third_party';
 
 export interface ConsentDefinition {
@@ -42,7 +44,7 @@ export const REQUIRED_CONSENTS: readonly ConsentId[] = ['personal_data', 'terms'
  * cualquiera de los textos de `CONSENTS`, hay que **subir esta fecha**: es el
  * único trabajo manual que exige el registro.
  */
-export const CONSENT_VERSION = '2026-09-30';
+export const CONSENT_VERSION = '2026-12-17';
 
 export const CONSENTS: readonly ConsentDefinition[] = [
   {
@@ -65,7 +67,7 @@ export const CONSENTS: readonly ConsentDefinition[] = [
     id: 'marketing',
     title: 'Envío de publicidad y novedades',
     description:
-      'Quiero recibir correos con ofertas, propiedades destacadas, novedades y boletines. Puedo darme de baja cuando quiera desde cualquier correo.',
+      'Quiero recibir correos con ofertas, propiedades destacadas, novedades y boletines. Puedo darme de baja cuando quiera respondiendo cualquiera de esos correos.',
     required: false,
   },
   {
@@ -192,6 +194,7 @@ export function normalizeSignup(input: unknown): SignupValidation {
 
   const name = readRequiredText(raw.name, SIGNUP_LIMITS.name, 'el nombre');
   if (typeof name !== 'string') return { ok: false, error: name.error };
+  if (name.length < 2) return { ok: false, error: 'El nombre es demasiado corto.' };
 
   const email = readRequiredText(raw.email, SIGNUP_LIMITS.email, 'el correo');
   if (typeof email !== 'string') return { ok: false, error: email.error };
@@ -200,11 +203,13 @@ export function normalizeSignup(input: unknown): SignupValidation {
     return { ok: false, error: 'El correo no tiene un formato válido.' };
   }
 
-  const phone = readRequiredText(raw.phone, SIGNUP_LIMITS.phone, 'el teléfono');
-  if (typeof phone !== 'string') return { ok: false, error: phone.error };
-  if (phone.replace(/\D/g, '').length < 9) {
+  const rawPhone = readRequiredText(raw.phone, SIGNUP_LIMITS.phone, 'el teléfono');
+  if (typeof rawPhone !== 'string') return { ok: false, error: rawPhone.error };
+  const phoneE164 = normalizeChilePhone(rawPhone);
+  if (!phoneE164) {
     return { ok: false, error: 'El teléfono no tiene un formato válido.' };
   }
+  const phone = formatChilePhone(phoneE164);
 
   const consents = readConsents(raw.consents ?? raw);
   const missing = missingRequiredConsents(consents);

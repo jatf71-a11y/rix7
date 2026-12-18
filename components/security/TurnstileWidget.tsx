@@ -25,6 +25,7 @@ interface TurnstileApi {
     }
   ) => string;
   remove: (widgetId: string) => void;
+  reset?: (widgetId: string) => void;
 }
 
 declare global {
@@ -35,10 +36,18 @@ declare global {
 
 export const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() ?? '';
 
-export function TurnstileWidget({ onToken }: { onToken: (token: string) => void }) {
+export function TurnstileWidget({
+  onToken,
+  resetSignal = 0,
+}: {
+  onToken: (token: string) => void;
+  /** Al cambiar, pide un token nuevo: un envío fallido ya consumió el anterior. */
+  resetSignal?: number;
+}) {
   const containerRef = useRef<HTMLDivElement>(null);
   const widgetIdRef = useRef<string | null>(null);
   const onTokenRef = useRef(onToken);
+  const lastResetRef = useRef(resetSignal);
   onTokenRef.current = onToken;
 
   const renderWidget = () => {
@@ -62,6 +71,17 @@ export function TurnstileWidget({ onToken }: { onToken: (token: string) => void 
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Tras un error de envío el token ya quedó consumido en el servidor. Se pide
+  // uno nuevo sin recargar la página para que reintentar no falle por duplicado.
+  useEffect(() => {
+    if (lastResetRef.current === resetSignal) return;
+    lastResetRef.current = resetSignal;
+    onTokenRef.current('');
+    if (widgetIdRef.current && window.turnstile?.reset) {
+      window.turnstile.reset(widgetIdRef.current);
+    }
+  }, [resetSignal]);
 
   if (!TURNSTILE_SITE_KEY) return null;
 

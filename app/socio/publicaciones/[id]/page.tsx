@@ -46,7 +46,7 @@ export default function SocioEditarPage() {
       if (!found) {
         setAccess({
           status: 404,
-          message: 'No encontramos esta publicación en tu corredora.',
+          message: 'No encontramos esta publicación en tu cuenta.',
         });
         return;
       }

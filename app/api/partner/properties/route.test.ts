@@ -131,7 +131,7 @@ describe('/api/partner/properties — guard', () => {
     withUser();
 
     for (const res of await Promise.all([
-      GET(),
+      GET(new NextRequest(URL)),
       POST(post()),
       PUT(put({ id: 'p1', price: 1 })),
       DELETE(del('p1')),
@@ -148,7 +148,7 @@ describe('/api/partner/properties — guard', () => {
     // necesita un usuario autenticado sin role.
     getUser.mockResolvedValue({ data: { user: { id: 'u', app_metadata: {} } } });
 
-    const res = await GET();
+    const res = await GET(new NextRequest(URL));
     expect(res.status).toBe(403);
     expect((await res.json()).error).toContain('socio');
   });
@@ -156,7 +156,7 @@ describe('/api/partner/properties — guard', () => {
   it('responde 403 a un socio sin corredora vinculada, con mensaje explícito', async () => {
     withUser('member');
 
-    const res = await GET();
+    const res = await GET(new NextRequest(URL));
     expect(res.status).toBe(403);
     const body = await res.json();
     // Mensaje distinto de «no hay publicaciones»: el problema es la cuenta,
@@ -168,7 +168,7 @@ describe('/api/partner/properties — guard', () => {
   it('también exige la vinculación al admin', async () => {
     withUser('admin');
 
-    const res = await GET();
+    const res = await GET(new NextRequest(URL));
     expect(res.status).toBe(403);
     expect((await res.json()).error).toContain('vinculada');
   });
@@ -178,7 +178,7 @@ describe('/api/partner/properties — guard', () => {
     vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', '');
     vi.stubEnv('NODE_ENV', 'development');
 
-    const res = await GET();
+    const res = await GET(new NextRequest(URL));
     expect(res.status).toBe(200);
     expect(listPartnerPublications).toHaveBeenCalledWith('dev-socio');
   });
@@ -188,7 +188,7 @@ describe('/api/partner/properties — operaciones', () => {
   it('GET lista acotado a la corredora del guard', async () => {
     withUser('member', 'catedral');
 
-    const res = await GET();
+    const res = await GET(new NextRequest(URL));
     expect(res.status).toBe(200);
     expect(listPartnerPublications).toHaveBeenCalledWith('catedral');
     const body = await res.json();

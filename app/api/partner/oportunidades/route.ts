@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireMember } from '@/lib/supabase/auth-guard';
 import { situacionDePartner } from '@/lib/data/cobranzaStore';
+import { clientIpFrom, createRateLimiter } from '@/lib/utils/rateLimit';
 import { listOportunidades, submitPropuesta } from '@/lib/data/licitacionStore';
 import { buildPropuestaEquipoEmail } from '@/lib/email/licitacionEmails';
 import {
@@ -22,7 +23,18 @@ import { SITE_URL } from '@/lib/site';
 
 const NO_STORE = { headers: { 'Cache-Control': 'no-store' } };
 
-export async function GET() {
+const RATE_LIMIT_MAX = 60;
+const RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const rateLimiter = createRateLimiter({ max: RATE_LIMIT_MAX, windowMs: RATE_LIMIT_WINDOW_MS });
+
+export async function GET(request: NextRequest) {
+  if (rateLimiter.isLimited(clientIpFrom(request.headers))) {
+    return NextResponse.json(
+      { success: false, error: 'Demasiadas solicitudes. Intenta de nuevo en un minuto.' },
+      { status: 429, headers: { 'Retry-After': '60' } }
+    );
+  }
+
   const guard = await requireMember();
   if (!guard.ok) return guard.response;
 
@@ -34,6 +46,13 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
+  if (rateLimiter.isLimited(clientIpFrom(request.headers))) {
+    return NextResponse.json(
+      { success: false, error: 'Demasiadas solicitudes. Intenta de nuevo en un minuto.' },
+      { status: 429, headers: { 'Retry-After': '60' } }
+    );
+  }
+
   const guard = await requireMember();
   if (!guard.ok) return guard.response;
 

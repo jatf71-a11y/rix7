@@ -35,6 +35,7 @@ function shuffleArray<T>(arr: T[]): T[] {
 export function FeaturedCarousel({ properties, preserveOrder = false }: FeaturedCarouselProps) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [progress, setProgress] = useState(0);
+  const [isPaused, setIsPaused] = useState(false);
   const { format } = useCurrency();
 
   // Sin gate de "mounted": con `preserveOrder` el servidor y el cliente pintan
@@ -51,9 +52,10 @@ export function FeaturedCarousel({ properties, preserveOrder = false }: Featured
     return pool.slice(0, 6);
   }, [properties, preserveOrder]);
 
-  // Auto-advance con progreso
+  // Auto-advance con progreso (se pausa al pasar el mouse o enfocar, para
+  // que el lector de pantalla y el teclado no pierdan el slide actual).
   useEffect(() => {
-    if (featured.length === 0) return;
+    if (featured.length === 0 || isPaused) return;
     setProgress(0);
     const duration = 3000; // 3 segundos por slide
     const interval = 50; // update cada 50ms
@@ -69,7 +71,7 @@ export function FeaturedCarousel({ properties, preserveOrder = false }: Featured
     }, interval);
 
     return () => clearInterval(timer);
-  }, [currentIndex, featured.length]);
+  }, [currentIndex, featured.length, isPaused]);
 
   const goTo = useCallback((idx: number) => {
     setCurrentIndex(idx);
@@ -83,7 +85,13 @@ export function FeaturedCarousel({ properties, preserveOrder = false }: Featured
   const isNew = current.created_at ? (Date.now() - new Date(current.created_at).getTime()) < NEW_WINDOW_MS : false;
 
   return (
-    <div className="mb-5">
+    <div
+      className="mb-5"
+      onMouseEnter={() => setIsPaused(true)}
+      onMouseLeave={() => setIsPaused(false)}
+      onFocus={() => setIsPaused(true)}
+      onBlur={() => setIsPaused(false)}
+    >
       {/* Título sutil */}
       <div className="flex items-center gap-2 mb-3 px-1">
         <div className="h-px flex-1 bg-gradient-to-r from-blue-200 to-transparent" />
@@ -94,6 +102,8 @@ export function FeaturedCarousel({ properties, preserveOrder = false }: Featured
       {/* Card grande — una sola propiedad */}
       <Link
         href={`/properties/${current.id}`}
+        aria-live="polite"
+        aria-atomic="true"
         className="group block relative bg-white rounded-2xl border border-slate-200 overflow-hidden hover:shadow-2xl hover:border-blue-300 transition-all duration-500"
       >
         {/* Imagen principal */}
@@ -101,7 +111,7 @@ export function FeaturedCarousel({ properties, preserveOrder = false }: Featured
           <Image
             key={current.id}
             src={current.images?.[0] || 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1400&q=80'}
-            alt={current.title}
+            alt={`${current.title}, ${current.property_type} en ${current.city}`}
             fill
             priority
             sizes="(max-width: 768px) 100vw, 60vw"

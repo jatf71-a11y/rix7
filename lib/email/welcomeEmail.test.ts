@@ -13,8 +13,15 @@ describe('buildWelcomeEmail', () => {
 
   it('mantiene un saludo neutro cuando no hay nombre utilizable', () => {
     const email = buildWelcomeEmail({ name: '   ', siteUrl });
-    expect(email.subject).toBe('¡Bienvenido a Rix7! Tu cuenta está lista');
+    expect(email.subject).toBe('¡Bienvenido a Rix7! Tu registro está listo');
     expect(email.html).toContain('¡Bienvenido a Rix7!');
+  });
+
+  it('no promete una cuenta que el registro de visitante no crea', () => {
+    const email = buildWelcomeEmail({ name: 'Javier', siteUrl });
+    expect(email.html).not.toContain('Tu cuenta en Rix7 ya está activa');
+    expect(email.text).not.toContain('Tu cuenta en Rix7 ya está activa');
+    expect(email.html).toContain('Tu registro en Rix7 ya está listo');
   });
 
   it('lleva la identidad del portal: marca, azul y rasgos propios', () => {

@@ -142,6 +142,7 @@ export async function notifyQualifiedForApplication(
       contactName: application.contactName,
       siteUrl: SITE_URL,
       profileLabel: profileLabel(profile),
+      professional: application.registrationKind === 'agente',
       plans: planOptions(application.registrationKind, pricing.config),
       captacionMonthlyClp: captacionMonthlyFor(pricing.config, profile),
       planUrl: kybPlanUrl(SITE_URL, token),
@@ -153,6 +154,7 @@ export interface PlanChoiceView {
   ok: boolean;
   legalName?: string;
   profileLabel?: string;
+  isProfessional?: boolean;
   plans?: PlanOption[];
   captacionMonthlyClp?: number;
   error?: string;
@@ -186,6 +188,7 @@ export async function kybPlanChoicesByToken(token: unknown): Promise<PlanChoiceV
     ok: true,
     legalName: application.legalName,
     profileLabel: profileLabel(profile),
+    isProfessional: application.registrationKind === 'agente',
     plans: planOptions(application.registrationKind, pricing.config),
     captacionMonthlyClp: captacionMonthlyFor(pricing.config, profile),
   };
@@ -274,6 +277,7 @@ export async function chooseKybPlan({
       note: null,
       token: proposalToken,
       siteUrl: SITE_URL,
+      professional: application.registrationKind === 'agente',
     })
   );
 
@@ -340,6 +344,7 @@ export async function submitKybApplication(
       legalName: created.data.legalName,
       contactName: created.data.contactName,
       siteUrl: SITE_URL,
+      professional: created.data.registrationKind === 'agente',
     })
   );
 
@@ -449,14 +454,21 @@ export async function evaluateById(
         // contestó, y la respuesta guardada no cambia la evaluación.
         hasWebsite: application.hasWebsite,
         hasCompanyEmail: application.hasCompanyEmail,
+        companyEmail: application.companyEmail,
       },
       options.clarifications ?? {},
       { ...options.deps, debtReport }
     );
   } catch (error) {
+    // El estado puede haber pasado ya a `En_Evaluacion`: se relee para no
+    // devolver al panel una solicitud con el estado anterior.
+    const latest = await getApplication(id);
     return {
       ok: false,
-      application,
+      application: latest.data ?? {
+        ...application,
+        status: before !== 'En_Evaluacion' ? 'En_Evaluacion' : application.status,
+      },
       error: error instanceof Error ? error.message : 'El motor de evaluación falló.',
     };
   }
@@ -544,6 +556,7 @@ export async function evaluateById(
       questions: evaluation.questions,
       token,
       siteUrl: SITE_URL,
+      professional: application.registrationKind === 'agente',
     })
   );
 
@@ -660,6 +673,7 @@ export async function decideApplication({
         contactName: application.contactName,
         reason: chosen.note ?? '',
         siteUrl: SITE_URL,
+        professional: application.registrationKind === 'agente',
       })
     );
   } else if (chosen.decision === 'Aceptada') {
@@ -718,6 +732,7 @@ export async function decideApplication({
         questions: askedQuestions,
         token,
         siteUrl: SITE_URL,
+        professional: application.registrationKind === 'agente',
       })
     );
   }
@@ -826,7 +841,11 @@ export async function answerKybQuestions({
 
   const evaluating = await notify(
     application.email,
-    buildKybEvaluatingEmail({ legalName: application.legalName, siteUrl: SITE_URL })
+    buildKybEvaluatingEmail({
+      legalName: application.legalName,
+      siteUrl: SITE_URL,
+      professional: application.registrationKind === 'agente',
+    })
   );
 
   const clarifications: KybClarifications = Object.fromEntries(
@@ -862,6 +881,7 @@ export async function kybStatusByToken(token: unknown): Promise<{
    * una consulta a la base en cada apertura del enlace.
    */
   planSummary?: AltaPlanSummary | null;
+  isProfessional?: boolean;
   error?: string;
 }> {
   if (!isKybTokenShape(token)) return { ok: false, error: 'El enlace no es válido.' };
@@ -901,6 +921,7 @@ export async function kybStatusByToken(token: unknown): Promise<{
     plan: application.plan,
     panelEnabled: application.panelEnabled,
     planSummary,
+    isProfessional: application.registrationKind === 'agente',
   };
 }
 
@@ -1017,6 +1038,7 @@ export async function activateKybPlan({
       panelUrl: `${SITE_URL}/socio`,
       magicLink: provision.magicLink,
       siteUrl: SITE_URL,
+      professional: application.registrationKind === 'agente',
     })
   );
 
@@ -1254,6 +1276,7 @@ export async function sendKybProposal({
       note: data.note,
       token,
       siteUrl: SITE_URL,
+      professional: application.registrationKind === 'agente',
     })
   );
 
@@ -1267,6 +1290,7 @@ export interface ProposalView {
   proposal?: KybProposal;
   /** Perfil de socio del registro, para nombrarlo en la pantalla. */
   profileLabel?: string;
+  isProfessional?: boolean;
   /** Suscripción Captación Activa del perfil, en pesos por mes. */
   captacionMonthlyClp?: number;
   /** Tramos de acceso a leads, para explicar el plan de captación. */
@@ -1307,6 +1331,7 @@ export async function kybProposalByToken(token: unknown): Promise<ProposalView> 
     status: application.status,
     proposal,
     profileLabel: profileLabel(profile),
+    isProfessional: application.registrationKind === 'agente',
     captacionMonthlyClp: captacionMonthlyFor(pricing.config, profile),
     captacion: {
       ventas: pricing.config.captacion.ventas,
@@ -1410,6 +1435,7 @@ export async function decideKybProposal({
         reason:
           'La propuesta comercial no fue aceptada. Si quieres que revisemos los números, responde este correo y lo vemos juntos.',
         siteUrl: SITE_URL,
+        professional: application.registrationKind === 'agente',
       })
     );
 
@@ -1455,6 +1481,7 @@ export async function decideKybProposal({
       // La captación, si la tomó, viaja con el correo para que la confirmación
       // diga todo lo que se contrató. El CCA no: se determina más adelante.
       captacionMonthlyClp,
+      professional: application.registrationKind === 'agente',
     })
   );
 
@@ -1471,6 +1498,7 @@ export async function decideKybProposal({
         monthlyClp: captacionMonthlyClp ?? 0,
         ventas: pricing.config.captacion.ventas,
         arriendos: pricing.config.captacion.arriendos,
+        professional: application.registrationKind === 'agente',
       })
     );
   }
@@ -1539,6 +1567,7 @@ export async function resendKybLink(
           link: kybAccessUrl(SITE_URL, token),
           siteUrl: SITE_URL,
           closingInDays: options.closingInDays,
+          professional: application.registrationKind === 'agente',
         })
       : buildKybPendingEmail({
           legalName: application.legalName,
@@ -1546,6 +1575,7 @@ export async function resendKybLink(
           questions,
           token,
           siteUrl: SITE_URL,
+          professional: application.registrationKind === 'agente',
         });
 
     const email = await notify(application.email, built);
@@ -1572,6 +1602,7 @@ export async function resendKybLink(
           link: kybProposalUrl(SITE_URL, token),
           siteUrl: SITE_URL,
           closingInDays: options.closingInDays,
+          professional: application.registrationKind === 'agente',
         })
       : buildKybProposalEmail({
           legalName: application.legalName,
@@ -1582,6 +1613,7 @@ export async function resendKybLink(
           note: proposal.note,
           token,
           siteUrl: SITE_URL,
+          professional: application.registrationKind === 'agente',
         });
 
     const email = await notify(application.email, built);
@@ -1604,6 +1636,7 @@ export async function resendKybLink(
           step: 'activation',
           link: kybAccessUrl(SITE_URL, token),
           siteUrl: SITE_URL,
+          professional: application.registrationKind === 'agente',
         })
       : buildKybAcceptedEmail({
           legalName: application.legalName,
@@ -1611,6 +1644,7 @@ export async function resendKybLink(
           token,
           siteUrl: SITE_URL,
           plan: planSummary,
+          professional: application.registrationKind === 'agente',
         });
 
     const email = await notify(application.email, built);

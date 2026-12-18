@@ -99,6 +99,41 @@ describe('normalizeKybApplication', () => {
     if (!result.ok) expect(result.error).toMatch(/tipo de registro/);
   });
 
+  it('acepta Gmail en un profesional independiente, como contacto y como correo propio', () => {
+    const result = normalizeKybApplication({
+      ...valida,
+      registrationKind: 'agente',
+      email: 'ana.torres@gmail.com',
+      hasCompanyEmail: true,
+      companyEmail: 'ana.torres@gmail.com',
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.application.email).toBe('ana.torres@gmail.com');
+      expect(result.application.companyEmail).toBe('ana.torres@gmail.com');
+    }
+  });
+
+  it('sigue rechazando un Gmail corporativo en corredora o inmobiliaria', () => {
+    for (const registrationKind of ['corredora', 'inmobiliaria'] as const) {
+      expect(
+        normalizeKybApplication({
+          ...valida,
+          registrationKind,
+          email: 'ana.torres@gmail.com',
+          hasCompanyEmail: true,
+        }).ok
+      ).toBe(false);
+      expect(
+        normalizeKybApplication({
+          ...valida,
+          registrationKind,
+          companyEmail: 'contacto@gmail.com',
+        }).ok
+      ).toBe(false);
+    }
+  });
+
   it('cobertura nacional no deja regiones colgando', () => {
     const result = normalizeKybApplication({
       ...valida,

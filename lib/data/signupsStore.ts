@@ -1,13 +1,14 @@
 import { isSupabaseConfigured } from '@/lib/supabase/config';
+import { isServiceRoleConfigured } from '@/lib/supabase/admin';
 import type { NormalizedSignup } from '@/lib/utils/consents';
 import { SIGNUP_COLUMNS, rowToSignup, toSignupInsert, type Signup, type SignupRow } from './signups';
 
 /**
  * Escritura y lectura de los registros.
  *
- * - El **alta es pública**: quien se registra no tiene cuenta, así que se escribe
- *   con el cliente sin cookies y lo permite la política RLS de inserción (que
- *   además vuelve a exigir el mínimo legal).
+ * - El **alta es pública**: la ruta `/api/registro` valida y verifica anti-bot,
+ *   y escribe con la clave de servicio (solo servidor). La tabla ya no acepta
+ *   inserciones directas de `anon` ni `authenticated` (migración 0048).
  * - La **lectura es del equipo**: exige rol admin, por lo que usa el cliente con
  *   la sesión del usuario para que el JWT lleve su rol.
  * - Sin Supabase configurado hay respaldo en memoria, como en `leads`, para poder
@@ -27,6 +28,8 @@ export interface SignupListResult {
   source: 'supabase' | 'memory';
   /** false = desarrollo sin Supabase: lo guardado se pierde al reiniciar */
   persistent: boolean;
+  /** La consulta falló: la página muestra el error en vez de una lista vacía. */
+  error?: string;
 }
 
 /**
@@ -46,9 +49,9 @@ function readDevSignups(): Signup[] {
   return devStore.__rix7DevSignups;
 }
 
-async function publicClient() {
-  const { createPublicClient } = await import('@/lib/supabase/server');
-  return createPublicClient();
+async function serviceClient() {
+  const { createServiceRoleClient } = await import('@/lib/supabase/admin');
+  return createServiceRoleClient();
 }
 
 async function sessionClient() {
@@ -60,7 +63,7 @@ async function sessionClient() {
 export async function createSignup(signup: NormalizedSignup): Promise<SignupWriteResult> {
   const insert = toSignupInsert(signup);
 
-  if (!isSupabaseConfigured()) {
+  if (!isServiceRoleConfigured()) {
     devStore.__rix7DevSignupCounter = (devStore.__rix7DevSignupCounter ?? 0) + 1;
     devStore.__rix7DevSignups = [
       {
@@ -79,7 +82,7 @@ export async function createSignup(signup: NormalizedSignup): Promise<SignupWrit
   }
 
   try {
-    const supabase = await publicClient();
+    const supabase = await serviceClient();
     const { error } = await supabase.from('signups').insert(insert);
 
     if (error) return { ok: false, persisted: true, error: error.message };
@@ -105,15 +108,30 @@ export async function listSignups(limit = 200): Promise<SignupListResult> {
         .order('created_at', { ascending: false })
         .limit(limit);
 
-      if (!error && data) {
+      if (error) {
         return {
-          signups: (data as SignupRow[]).map(rowToSignup),
+          signups: [],
           source: 'supabase',
           persistent: true,
+          error: `No se pudieron leer los registros: ${error.message}`,
         };
       }
-    } catch {
-      // Supabase caído: se muestra lo que haya en memoria, que será poco o nada.
+
+      return {
+        signups: ((data ?? []) as SignupRow[]).map(rowToSignup),
+        source: 'supabase',
+        persistent: true,
+      };
+    } catch (error) {
+      return {
+        signups: [],
+        source: 'supabase',
+        persistent: true,
+        error:
+          error instanceof Error
+            ? `No se pudieron leer los registros: ${error.message}`
+            : 'No se pudieron leer los registros.',
+      };
     }
   }
 

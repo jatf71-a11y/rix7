@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { kybApplicationPostSchema } from '@/lib/api/schemas';
 import { validateInput } from '@/lib/api/validate';
 import { submitKybApplication } from '@/lib/kyb/onboarding';
+import { normalizeKybApplication } from '@/lib/kyb/application';
 import { kybSource, listApplications } from '@/lib/kyb/store';
 import { requireAdmin } from '@/lib/supabase/auth-guard';
 import { clientIpFrom, createRateLimiter } from '@/lib/utils/rateLimit';
@@ -54,17 +55,24 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, error: 'Cuerpo inválido' }, { status: 400 });
   }
 
+  const shape = validateInput(kybApplicationPostSchema, body);
+  if (!shape.ok) {
+    return NextResponse.json({ success: false, error: shape.error }, { status: 400 });
+  }
+
+  // Se valida el dominio antes de Turnstile para no gastar el token en un
+  // error corregible (RUT, sitio, teléfono o correo).
+  const normalized = normalizeKybApplication(shape.data);
+  if (!normalized.ok) {
+    return NextResponse.json({ success: false, error: normalized.error }, { status: 400 });
+  }
+
   const human = await verifyTurnstile({
     token: (body as { turnstileToken?: unknown }).turnstileToken,
     ip: clientIpFrom(request.headers),
   });
   if (!human.ok) {
     return NextResponse.json({ success: false, error: human.error }, { status: 400 });
-  }
-
-  const shape = validateInput(kybApplicationPostSchema, body);
-  if (!shape.ok) {
-    return NextResponse.json({ success: false, error: shape.error }, { status: 400 });
   }
 
   const result = await submitKybApplication(shape.data);

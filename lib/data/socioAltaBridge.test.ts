@@ -100,6 +100,43 @@ describe('highFromSolicitud', () => {
     expect(result.application.hasCompanyEmail).toBe(false);
   });
 
+  it('un profesional con Gmail y «correo de empresa» queda como correo personal', () => {
+    const result = highFromSolicitud(
+      solicitud({
+        email: 'ana@gmail.com',
+        payload: {
+          rut: '12.345.678-5',
+          coverage: 'nacional',
+          regions: [],
+          hasCompanyEmail: true,
+        },
+      })
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.application.hasCompanyEmail).toBe(false);
+    expect(result.application.registrationKind).toBe('agente');
+  });
+
+  it('un profesional con dominio propio conserva su correo corporativo', () => {
+    const result = highFromSolicitud(
+      solicitud({
+        email: 'ana@perez.cl',
+        payload: {
+          rut: '12.345.678-5',
+          coverage: 'nacional',
+          regions: [],
+          hasCompanyEmail: true,
+        },
+      })
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.application.hasCompanyEmail).toBe(true);
+  });
+
   it('sin RUT no inventa un alta: explica qué falta', () => {
     const result = highFromSolicitud(solicitud({ payload: { coverage: 'nacional' } }));
 

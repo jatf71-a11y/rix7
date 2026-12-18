@@ -93,7 +93,8 @@ export default async function ProposalPage({
             {view.legalName}
           </h1>
           <p className="mt-1 text-sm leading-relaxed text-slate-500">
-            Tu empresa quedó calificada. Esta es la propuesta con la que operarías en el portal.
+            {view.isProfessional ? 'Tu registro quedó calificado.' : 'Tu empresa quedó calificada.'}{' '}
+            Esta es la propuesta con la que operarías en el portal.
           </p>
 
           <StageProgress

@@ -104,8 +104,8 @@ export default function SocioPublicarPage() {
       <div className="mb-6">
         <h1 className="text-2xl font-black text-slate-900">Publicar propiedad</h1>
         <p className="text-sm text-slate-500 mt-1">
-          Se publicará bajo tu corredora y quedará visible en el portal y en la
-          página de tu empresa.
+          Se publicará bajo tu cuenta y quedará visible en el portal y en tu
+          página pública.
         </p>
       </div>
 

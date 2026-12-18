@@ -13,7 +13,7 @@
  * Uso:
  *   npm run check:a11y
  *   npm run check:a11y -- /legal/privacidad
- *   npm run check:a11y -- --base=https://rix7.vercel.app
+ *   npm run check:a11y -- --base=https://rix7.cl
  *   npm run check:a11y -- --all                 (incluye moderados y menores)
  *   npm run check:a11y -- --json
  *   npm run check:a11y -- --fail-on-serious     (exit 1 si hay críticos/serios)

@@ -14,18 +14,18 @@ import { SITE_URL } from '@/lib/site';
  * `/api/registro` — alta de una visita en el portal.
  *
  * POST es **público**: quien se registra todavía no tiene cuenta, es justamente
- * él quien deja sus datos. Se protege con rate limit por IP y validando el cuerpo,
- * y la identidad que habilita el formulario de contacto se guarda **en el
- * dispositivo** (localStorage), no acá: este endpoint existe para dos cosas que
- * sí tienen que pasar en el servidor —dejar constancia del consentimiento y
- * mandar el correo de bienvenida—, no para devolver una sesión.
+ * él quien deja sus datos. Se protege con rate limit por IP, validación y
+ * verificación anti-bot, y la identidad que habilita el formulario de contacto
+ * se guarda **en el dispositivo** (localStorage), no acá: este endpoint existe
+ * para dos cosas que sí tienen que pasar en el servidor —dejar constancia del
+ * consentimiento y mandar el correo de bienvenida—, no para devolver una sesión.
  *
  * GET es **del equipo**: los registros guardan quién autorizó qué, así que son
  * datos personales y nunca públicos.
  *
  * Ninguna de las dos cosas del servidor finge haber ocurrido: si falta
  * `RESEND_API_KEY`, la respuesta lo dice (`email.skipped`); si el alta no se pudo
- * guardar, también (`stored.saved`). El modal no promete lo que no pasó.
+ * guardar, responde error y no se manda la bienvenida.
  */
 
 /**
@@ -42,7 +42,10 @@ export async function GET() {
   const guard = await requireAdmin();
   if (!guard.ok) return guard.response;
 
-  const { signups, source, persistent } = await listSignups();
+  const { signups, source, persistent, error } = await listSignups();
+  if (error) {
+    return NextResponse.json({ success: false, error }, { status: 500 });
+  }
 
   return NextResponse.json({ success: true, data: signups, source, persistent });
 }
@@ -62,6 +65,20 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, error: 'Cuerpo inválido' }, { status: 400 });
   }
 
+  // Primero la forma (Zod): debe ser un objeto con los campos esperados.
+  const shape = validateInput(signupPostSchema, body);
+  if (!shape.ok) {
+    return NextResponse.json({ success: false, error: shape.error }, { status: 400 });
+  }
+
+  // Después la semántica de dominio: largos, correo, teléfono y autorizaciones.
+  // Se valida antes de Turnstile para no consumir el token en un error de datos
+  // que la persona puede corregir y reintentar.
+  const validation = normalizeSignup(body);
+  if (!validation.ok) {
+    return NextResponse.json({ success: false, error: validation.error }, { status: 400 });
+  }
+
   const human = await verifyTurnstile({
     token: (body as { turnstileToken?: unknown }).turnstileToken,
     ip: clientIpFrom(request.headers),
@@ -70,36 +87,23 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, error: human.error }, { status: 400 });
   }
 
-  // Primero la forma (Zod): debe ser un objeto con los campos esperados.
-  const shape = validateInput(signupPostSchema, body);
-  if (!shape.ok) {
-    return NextResponse.json({ success: false, error: shape.error }, { status: 400 });
-  }
-
-  // Después la semántica de dominio: largos, correo y autorizaciones obligatorias.
-  const validation = normalizeSignup(body);
-  if (!validation.ok) {
-    return NextResponse.json({ success: false, error: validation.error }, { status: 400 });
-  }
-
   const { signup } = validation;
 
   /**
    * La constancia de consentimiento va a `public.signups` **antes** que el
    * correo: es lo único que no se puede recuperar después (el correo se puede
-   * reenviar; una autorización que nadie guardó, no).
+   * reenviar; una autorización que nadie guardó, no). Si no se guarda, se
+   * responde error y no se finge un alta exitosa.
    */
   const stored = await createSignup(signup);
 
   /**
    * Rastro en el log, además de la fila: deja el «qué pasó» en el mismo lugar
-   * donde se leen los fallos, con los cuatro valores —no solo los que quedaron
-   * en true— y con el resultado del guardado.
+   * donde se leen los fallos, sin escribir el correo ni otros datos personales.
    */
   console.info(
     '[registro] alta',
     JSON.stringify({
-      email: signup.email,
       at: new Date().toISOString(),
       consents: signup.consents,
       stored: stored.ok,
@@ -109,9 +113,15 @@ export async function POST(request: NextRequest) {
   );
 
   if (!stored.ok) {
-    // Perder una constancia de consentimiento es peor que no mandar un correo:
-    // se dice en el log y viaja en la respuesta para que el modal lo avise.
     console.error('[registro] no se pudo guardar el alta:', stored.error);
+    return NextResponse.json(
+      {
+        success: false,
+        error: 'No pudimos guardar tu registro. Intenta de nuevo en un momento.',
+        stored: { saved: false, persistent: stored.persisted },
+      },
+      { status: 500 }
+    );
   }
 
   const welcome = buildWelcomeEmail({
@@ -138,8 +148,8 @@ export async function POST(request: NextRequest) {
       // para abrir el correo en /api/dev/outbox?...&format=html.
       email: { sent: result.sent, skipped: result.skipped, outboxId: result.outboxId ?? null },
       // `persistent:false` = desarrollo sin Supabase, el alta se pierde al
-      // reiniciar; `saved:false` = no se guardó, aunque el correo haya salido.
-      stored: { saved: stored.ok, persistent: stored.persisted },
+      // reiniciar. El alta ya quedó guardada cuando se responde 201.
+      stored: { saved: true, persistent: stored.persisted },
     },
     { status: 201 }
   );

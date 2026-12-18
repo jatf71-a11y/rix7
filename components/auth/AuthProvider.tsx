@@ -16,8 +16,7 @@ import { loadClient } from '@/lib/supabase/client';
 import { isSupabaseConfigured } from '@/lib/supabase/config';
 import { shouldLoadSession } from '@/lib/utils/authCookie';
 import { resolveRole } from '@/lib/utils/roles';
-import { REGISTRATION_KEY, parseStoredRegistration } from '@/lib/utils/registration';
-import { normalizeChilePhone } from '@/lib/utils/phone';
+import { REGISTRATION_KEY, parseStoredRegistration, identityFieldsToAdd } from '@/lib/utils/registration';
 
 interface AuthContextType {
   user: User | null;
@@ -159,26 +158,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!user || !supabase || typeof window === 'undefined') return;
 
-    const stored = parseStoredRegistration(localStorage.getItem(REGISTRATION_KEY));
-    if (!stored) return;
+    const run = async () => {
+      const stored = parseStoredRegistration(localStorage.getItem(REGISTRATION_KEY));
+      if (!stored) return;
 
-    const metadata = user.user_metadata || {};
-    const phone = stored.phone ? normalizeChilePhone(stored.phone) ?? stored.phone : '';
-    const addName = !metadata.full_name && !!stored.name;
-    const addPhone = !metadata.phone && !!phone;
+      const metadata = (user.user_metadata || {}) as Record<string, unknown>;
+      const fields = identityFieldsToAdd(stored, metadata);
+      if (Object.keys(fields).length === 0) return;
 
-    if (!addName && !addPhone) return;
+      // Se espera el resultado: si falla, el próximo inicio de sesión vuelve a
+      // intentarlo (los guards de arriba lo hacen idempotente). No se borra el
+      // registro del dispositivo, porque sigue sirviendo como respaldo si la
+      // persona cierra la sesión.
+      try {
+        const { error } = await supabase.auth.updateUser({ data: fields });
+        if (error) {
+          console.warn('[auth] no se pudo migrar la identidad del dispositivo a la cuenta:', error.message);
+        }
+      } catch {
+        // Sin red: se reintenta en el próximo inicio de sesión.
+      }
+    };
 
-    supabase.auth
-      .updateUser({
-        data: {
-          ...(addName ? { full_name: stored.name } : {}),
-          ...(addPhone ? { phone } : {}),
-        },
-      })
-      .catch(() => {
-        // Si falla, la cuenta simplemente queda sin esos datos de perfil.
-      });
+    void run();
   }, [user, supabase]);
 
 

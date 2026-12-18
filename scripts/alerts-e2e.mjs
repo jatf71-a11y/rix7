@@ -49,7 +49,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const SITE = readFlag('--site') ?? 'https://rix7.vercel.app';
+const SITE = readFlag('--site') ?? 'https://rix7.cl';
 const SUPABASE_URL = 'https://wcxpkfmevrbjrjlbayba.supabase.co';
 const WORKFLOW = 'alerts-run.yml';
 const PHASE = readFlag('--phase') ?? 'all';

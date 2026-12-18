@@ -1,17 +1,18 @@
 /**
  * Puente entre el formulario de `/registro` y el alta evaluada.
  *
- * El registro de corredoras e inmobiliarias ya no es un lead: es el alta de una
- * empresa, así que va a `/api/kyb` y dispara el motor. Un **agente** no entra
- * acá: es una persona natural, sin razón social ni sitio que verificar, y su
- * registro sigue siendo un contacto para el equipo.
+ * Los tres registros de socio —corredora, inmobiliaria y profesional
+ * independiente (`agente`)— van a `/api/kyb` y disparan el mismo motor. El
+ * profesional es una persona natural, así que su correo personal es válido y
+ * no se le exige sitio ni dominio propio; la verificación de seriedad (RUT,
+ * registro, reputación, correo/MX y deuda) es la misma que para los demás.
  *
  * El mapeo vive en un módulo puro para probarlo sin montar el formulario: es la
  * pieza donde un campo mal nombrado se traduce en una verificación que nunca
  * corre o en un dato operativo que se pierde en silencio.
  */
 
-export type CompanyRegistrationKind = 'corredora' | 'inmobiliaria';
+export type CompanyRegistrationKind = 'corredora' | 'inmobiliaria' | 'agente';
 
 export interface CompanyRegistrationInput {
   company: string;
@@ -52,14 +53,13 @@ export interface KybRegistrationPayload {
 }
 
 /**
- * Solo las empresas pasan por el motor; un agente sigue siendo un contacto.
+ * Todos los registros de socio pasan por el mismo motor de alta.
  *
  * Es un predicado de tipo para que el llamador pueda pasar `kind` a
- * `toKybPayload` sin una aserción: el compilador ya sabe que es una empresa
- * dentro de la rama.
+ * `toKybPayload` sin una aserción.
  */
 export function usesKybFlow(kind: string): kind is CompanyRegistrationKind {
-  return kind === 'corredora' || kind === 'inmobiliaria';
+  return kind === 'corredora' || kind === 'inmobiliaria' || kind === 'agente';
 }
 
 export function toKybPayload(
@@ -70,9 +70,12 @@ export function toKybPayload(
   const message = input.message.trim();
   const role = input.role.trim();
   const companyEmail = (input.companyEmail ?? '').trim();
+  // El profesional independiente no tiene razón social: su nombre es el que
+  // identifica el alta y se verifica contra el RUT.
+  const legalName = (kind === 'agente' ? input.name : input.company).trim();
 
   return {
-    legalName: input.company.trim(),
+    legalName,
     rut: input.rut.trim(),
     email: input.email.trim(),
     contactName: input.name.trim(),

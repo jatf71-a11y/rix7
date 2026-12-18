@@ -1,8 +1,9 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 
 import { readMfaStatus } from '@/lib/supabase/mfa';
 import { createClient } from '@/lib/supabase/server';
 import { requireMember } from '@/lib/supabase/auth-guard';
+import { clientIpFrom, createRateLimiter } from '@/lib/utils/rateLimit';
 
 /**
  * `GET /api/partner/mfa` — si esta cuenta tiene 2FA y si esta sesión ya lo pasó.
@@ -15,7 +16,18 @@ import { requireMember } from '@/lib/supabase/auth-guard';
 
 const NO_STORE = { headers: { 'Cache-Control': 'no-store' } };
 
-export async function GET() {
+const RATE_LIMIT_MAX = 60;
+const RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const rateLimiter = createRateLimiter({ max: RATE_LIMIT_MAX, windowMs: RATE_LIMIT_WINDOW_MS });
+
+export async function GET(request: NextRequest) {
+  if (rateLimiter.isLimited(clientIpFrom(request.headers))) {
+    return NextResponse.json(
+      { success: false, error: 'Demasiadas solicitudes. Intenta de nuevo en un minuto.' },
+      { status: 429, headers: { 'Retry-After': '60' } }
+    );
+  }
+
   const guard = await requireMember({ allowPendingMfa: true });
   if (!guard.ok) return guard.response;
 

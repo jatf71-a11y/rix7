@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useSearchParams, useRouter } from 'next/navigation';
 import {
   Plus,
   Pencil,
@@ -73,6 +73,7 @@ export default function AdminEmpresasPageWrapper() {
 
 function AdminEmpresasPage() {
   const searchParams = useSearchParams();
+  const router = useRouter();
   const [partners, setPartners] = useState<Partner[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
@@ -81,6 +82,16 @@ function AdminEmpresasPage() {
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [readOnly, setReadOnly] = useState(searchParams.get('readonly') === '1');
+
+  const toggleReadOnly = () => {
+    const next = !readOnly;
+    setReadOnly(next);
+    const params = new URLSearchParams(searchParams.toString());
+    if (next) params.set('readonly', '1');
+    else params.delete('readonly');
+    router.replace(`/admin/empresas${params.toString() ? '?' + params.toString() : ''}`);
+  };
   const [kindFilter, setKindFilter] = useState<KindFilter>('todos');
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   /**
@@ -116,8 +127,8 @@ function AdminEmpresasPage() {
 
   // Open form if ?new=1
   useEffect(() => {
-    if (searchParams.get('new') === '1') setShowForm(true);
-  }, [searchParams]);
+    if (searchParams.get('new') === '1' && !readOnly) setShowForm(true);
+  }, [searchParams, readOnly]);
 
   const loadPartners = useCallback(() => {
     setLoading(true);
@@ -412,6 +423,14 @@ function AdminEmpresasPage() {
         </div>
       )}
 
+      {/* Banner de solo lectura */}
+      {readOnly && (
+        <div className="flex items-start gap-2 px-4 py-3 mb-5 rounded-lg border border-slate-200 bg-slate-50 text-sm text-slate-700">
+          <span className="font-semibold">Vista de solo lectura:</span>
+          <span>no se pueden crear, editar ni eliminar socios ni vincular cuentas.</span>
+        </div>
+      )}
+
       {/* Header */}
       <div className="flex items-center justify-between mb-6">
         <div>
@@ -420,13 +439,28 @@ function AdminEmpresasPage() {
             {partners.length} socios registrados en el portal
           </p>
         </div>
-        <button
-          onClick={openNewForm}
-          className="flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg shadow-sm shadow-blue-500/20 transition-all"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Nuevo Socio</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={toggleReadOnly}
+            className={`flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-lg border transition-all ${
+              readOnly
+                ? 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
+                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+            }`}
+            title={readOnly ? 'Volver a la vista de edición' : 'Ver socios sin posibilidad de editar'}
+          >
+            {readOnly ? 'Vista de solo lectura' : 'Vista editable'}
+          </button>
+          {!readOnly && (
+            <button
+              onClick={openNewForm}
+              className="flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg shadow-sm shadow-blue-500/20 transition-all"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Nuevo Socio</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Categorías: corredoras, inmobiliarias y profesionales independientes */}
@@ -592,6 +626,8 @@ function AdminEmpresasPage() {
                 );
               })()}
 
+              {!readOnly && (
+              <>
               {/* Salida operativa: el socio que perdió su app de códigos no
                   puede entrar y el enlace del correo no alcanza, porque el
                   panel exige el segundo factor. */}
@@ -603,6 +639,8 @@ function AdminEmpresasPage() {
               />
 
               <PartnerMfaReset partnerId={partner.id} />
+              </>
+              )}
 
               {/* Feed XML para agregadores (hallazgo #14) */}
               {(() => {
@@ -623,6 +661,7 @@ function AdminEmpresasPage() {
                           {feed.feedEnabled ? 'Activo' : 'Inactivo'}
                         </span>
                       </div>
+                      {!readOnly && (
                       <button
                         onClick={() => handleFeed(partner, !feed.feedEnabled)}
                         disabled={feedBusy === partner.id}
@@ -630,8 +669,9 @@ function AdminEmpresasPage() {
                       >
                         {feedBusy === partner.id ? '…' : feed.feedEnabled ? 'Desactivar' : 'Activar'}
                       </button>
+                      )}
                     </div>
-                    {feed.feedEnabled && (
+                    {feed.feedEnabled && !readOnly && (
                       <div className="mt-2 flex items-center gap-2">
                         <button
                           onClick={() => handleFeed(partner, true, true)}
@@ -669,6 +709,7 @@ function AdminEmpresasPage() {
               </div>
 
               {/* Actions */}
+              {!readOnly && (
               <div className="flex items-center gap-2 pt-3 border-t border-slate-100">
                 <button
                   onClick={() => openEditForm(partner)}
@@ -703,6 +744,7 @@ function AdminEmpresasPage() {
                   </button>
                 )}
               </div>
+              )}
             </div>
           ))}
         </div>
@@ -711,7 +753,7 @@ function AdminEmpresasPage() {
       {/* Cuentas de socios: qué cuenta entra al panel de publicaciones de cada
           corredora. Es la mitad que faltaba de esta página —las corredoras se
           administraban, las cuentas no— y sin ella /socio era inalcanzable. */}
-      <SocioAccounts partners={partners} />
+      {!readOnly && <SocioAccounts partners={partners} />}
 
       {/* Modal de token mostrado UNA vez (hallazgo #14): la base guarda solo
           el hash, así que si se cierra sin copiar hay que regenerar. */}

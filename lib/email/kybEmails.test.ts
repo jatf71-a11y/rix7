@@ -385,4 +385,79 @@ describe('correos KYB', () => {
     expect(reminder('activation').text).toMatch(/Etapa 7 de 7 · Alta/);
     expect(reminder('proposal').html).toContain('Etapa 6 de 7 · Propuesta comercial');
   });
+
+  it('un profesional independiente recibe los correos como registro profesional', () => {
+    const plans: PlanOption[] = [
+      {
+        planId: 'basico',
+        planName: 'Básico',
+        altaClp: 19990,
+        monthlyClp: 14990,
+        usuariosIncluidos: 1,
+        features: [],
+        recommended: true,
+      },
+    ];
+    const plan = {
+      planId: 'basico' as const,
+      planName: 'Básico',
+      altaClp: 19990,
+      monthlyClp: 14990,
+      usuariosIncluidos: 1,
+      source: 'propuesta' as const,
+    };
+
+    const qualified = buildKybQualifiedEmail({
+      legalName: 'Ana Pérez',
+      contactName: 'Ana Pérez',
+      siteUrl,
+      profileLabel: 'Profesional',
+      plans,
+      captacionMonthlyClp: 9990,
+      planUrl: `${siteUrl}/empresas/plan?token=${token}`,
+      professional: true,
+    });
+    expect(qualified.text).toMatch(/Tu registro \(Ana Pérez\) quedó aceptado y calificado/);
+    expect(qualified.text).toContain('Perfil de socio: Profesional');
+    expect(qualified.text).not.toMatch(/registro comercial/);
+    expect(qualified.html).toContain('Alta profesional');
+    expect(qualified.html).not.toContain('Alta de empresas');
+    expect(qualified.html).not.toContain('Tu empresa quedó calificada');
+
+    const accepted = buildKybAcceptedEmail({
+      legalName: 'Ana Pérez',
+      contactName: 'Ana Pérez',
+      token,
+      siteUrl,
+      plan,
+      professional: true,
+    });
+    expect(accepted.subject).toMatch(/Tu registro fue aceptado/);
+    expect(accepted.html).not.toContain('publicaciones de tu empresa');
+    expect(accepted.html).toContain('Alta profesional');
+
+    const proposal = buildKybProposalEmail({
+      legalName: 'Ana Pérez',
+      contactName: 'Ana Pérez',
+      planName: 'Básico',
+      altaClp: 19990,
+      monthlyClp: 14990,
+      note: null,
+      token,
+      siteUrl,
+      professional: true,
+    });
+    expect(proposal.text).toContain('Rix7 — Alta profesional');
+    expect(proposal.html).toContain('Alta profesional');
+
+    const activated = buildKybActivatedEmail({
+      legalName: 'Ana Pérez',
+      planName: 'Básico',
+      panelUrl: `${siteUrl}/socio`,
+      siteUrl,
+      professional: true,
+    });
+    expect(activated.html).toContain('Alta profesional');
+    expect(activated.html).not.toContain('Alta de empresas');
+  });
 });

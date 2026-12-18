@@ -14,6 +14,7 @@ import {
 import { CONSENTS } from '@/lib/utils/consents';
 import type { Signup } from '@/lib/data/signups';
 import { describeReadFailure, type ReadFailure } from '@/lib/utils/readFailure';
+import { normalizeChilePhone } from '@/lib/utils/phone';
 
 /**
  * Registros de visitas y las autorizaciones que dieron.
@@ -225,7 +226,9 @@ export default function AdminRegistrosPage() {
       ) : (
         <div className="space-y-3">
           {filtered.map((signup) => {
-            const digits = signup.phone.replace(/\D/g, '');
+            // Los registros nuevos ya guardan el teléfono canónico; los antiguos
+            // pueden venir sin +56 y se normalizan al vuelo para el enlace.
+            const digits = (normalizeChilePhone(signup.phone) ?? signup.phone).replace(/\D/g, '');
 
             return (
               <div

@@ -231,35 +231,36 @@ export function ContactAgentForm({ property, partner, source = 'ficha' }: Contac
       if (recordedLeads.current.has(key)) return;
       recordedLeads.current.add(key);
 
-      fetch('/api/leads', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          property_id: property.id,
-          partner_id: partner?.id ?? property.partner_id ?? null,
-          name: data.name.trim(),
-          email: data.email.trim(),
-          phone: data.phone,
-          channel,
-          source,
-        }),
-        // `keepalive` para que el aviso sobreviva cuando el canal elegido
-        // (tel:/mailto:) haga que el navegador abandone la página.
-        keepalive: true,
-      })
+      const payload = {
+        property_id: property.id,
+        partner_id: partner?.id ?? property.partner_id ?? null,
+        name: data.name.trim(),
+        email: data.email.trim(),
+        phone: data.phone,
+        channel,
+        source,
+        website: '',
+      };
+      const send = () =>
+        fetch('/api/leads', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+          keepalive: true,
+        });
+
+      const report = (error: unknown) =>
+        void reportError(error, { extra: { propertyId: property.id, channel } });
+
+      send()
         .then((res) => {
-          // El registro es "dispara y olvida" para no frenar la acción del
-          // usuario, pero si el servidor no lo guardó eso **no** puede quedar en
-          // silencio: el equipo perdería el contacto sin enterarse. Antes la
-          // respuesta se descartaba entera.
           if (res.ok) return;
-          void reportError(new Error(`No se pudo registrar el contacto (HTTP ${res.status})`), {
-            extra: { propertyId: property.id, channel },
-          });
+          report(new Error(`No se pudo registrar el contacto (HTTP ${res.status})`));
+          setTimeout(() => send().catch(report), 2000);
         })
         .catch((error) => {
-          // Sin red tampoco se pudo registrar: deja rastro para el monitoreo.
-          void reportError(error, { extra: { propertyId: property.id, channel } });
+          report(error);
+          setTimeout(() => send().catch(report), 2000);
         });
     },
     [property.id, property.partner_id, partner?.id, name, email, phone, source]
@@ -411,6 +412,7 @@ export function ContactAgentForm({ property, partner, source = 'ficha' }: Contac
           <input
             ref={nameRef}
             type="text"
+            aria-label="Tu nombre completo"
             required
             value={name}
             onChange={(e) => setDraftName(e.target.value)}
@@ -424,6 +426,7 @@ export function ContactAgentForm({ property, partner, source = 'ficha' }: Contac
           <input
             ref={emailRef}
             type="email"
+            aria-label="Tu correo electrónico"
             required
             value={email}
             onChange={(e) => setDraftEmail(e.target.value)}
@@ -437,6 +440,7 @@ export function ContactAgentForm({ property, partner, source = 'ficha' }: Contac
           <input
             ref={phoneRef}
             type="tel"
+            aria-label="Tu teléfono"
             required
             value={phone}
             onChange={(e) => handlePhoneChange(e.target.value)}
@@ -448,6 +452,17 @@ export function ContactAgentForm({ property, partner, source = 'ficha' }: Contac
             className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white transition-all"
           />
         </div>
+
+        {/* Campo trampa para bots: queda oculto y vacío para personas. */}
+        <input
+          type="text"
+          name="website"
+          tabIndex={-1}
+          autoComplete="off"
+          aria-hidden="true"
+          className="hidden"
+          defaultValue=""
+        />
 
         {!registration && !isChecking && (
           <p className="text-[10px] text-slate-500 text-center">

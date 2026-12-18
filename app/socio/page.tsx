@@ -206,7 +206,7 @@ export default function SocioPanelPage() {
         <div>
           <h1 className="text-2xl font-black text-slate-900">Mis publicaciones</h1>
           <p className="text-sm text-slate-500 mt-1">
-            Todo lo que publicaste desde tu corredora, en un solo lugar.
+            Todo lo que publicaste desde tu cuenta de socio, en un solo lugar.
           </p>
         </div>
         <Link
@@ -278,7 +278,7 @@ export default function SocioPanelPage() {
               </h2>
               <p className="text-xs text-slate-500 mb-5 max-w-md mx-auto">
                 Publica tu primera propiedad y aparecerá en el portal, en la página
-                de tu corredora y en su feed.
+                de tu página pública y en su feed.
               </p>
               <Link
                 href={`${base}/publicar`}
@@ -743,7 +743,7 @@ export default function SocioPanelPage() {
                 </div>
 
                 <p className="text-[11px] text-slate-400 mt-4">
-                  Solo ves los compartidos y contactos de tu corredora.
+                  Solo ves los compartidos y contactos de tu cuenta.
                 </p>
               </>
             ) : null}

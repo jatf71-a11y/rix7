@@ -176,6 +176,7 @@ async function closeApplication(application: KybApplication): Promise<void> {
       contactName: application.contactName,
       reason: `Cerramos el trámite de alta porque no recibimos respuesta en ${ABANDON_AFTER_DAYS} días. Si todavía te interesa, responde este correo y lo reabrimos.`,
       siteUrl: SITE_URL,
+      professional: application.registrationKind === 'agente',
     }),
   });
   if (!email.sent && !email.skipped) {

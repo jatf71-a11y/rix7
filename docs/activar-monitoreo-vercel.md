@@ -1,6 +1,6 @@
 # Activar Sentry + Vercel Web Analytics (hallazgo #13)
 
-> **Proyecto Vercel**: `rix7` (org `ctd5`, región `gru1`) · Repo: `jatf71-a11y/rix7` · Producción: https://rix7.vercel.app
+> **Proyecto Vercel**: `rix7` (org `ctd5`, región `gru1`) · Repo: `jatf71-a11y/rix7` · Producción: https://rix7.cl
 >
 > Todo el código ya está integrado (`8c09bec`): SDK opt-in con carga condicional al DSN — sin variables el bundle no paga ni un byte del SDK. **Activar es solo configuración en Vercel + redeploy.**
 
@@ -40,7 +40,7 @@ Notas:
 
 ### Paso 4. Verificar
 
-1. **Humo**: abre https://rix7.vercel.app — DevTools → Network, filtra `sentry`: conexión a `ingest.<region>.sentry.io` **sin bloqueos de CSP**.
+1. **Humo**: abre https://rix7.cl — DevTools → Network, filtra `sentry`: conexión a `ingest.<region>.sentry.io` **sin bloqueos de CSP**.
 2. **Evento**: provoca un error real (o espera uno) y búscalo en Sentry → Issues (environment `production`, puede tardar ~1 min).
 3. **Server**: los errores de rutas API llegan vía `onRequestError` (`app/instrumentation.ts`); el middleware (CSP) reporta por el runtime edge.
 
@@ -76,7 +76,7 @@ correo con Resend. Lo que falta es del dashboard, y son ~5 minutos:
 
 **Settings → Integrations → Create Integration** (o Developer Settings → Custom
 Webhook, según el plan): plataforma **Webhook**, nombre `rix7-avisos`, URL
-`https://rix7.vercel.app/api/webhooks/sentry`, eventos **issue** y **error**.
+`https://rix7.cl/api/webhooks/sentry`, eventos **issue** y **error**.
 Copia el **Client Secret** que genera.
 
 ### Paso 2. Variables en Vercel
@@ -99,7 +99,7 @@ Copia el **Client Secret** que genera.
 
 ### Paso 4. Verificar
 
-1. `GET https://rix7.vercel.app/api/webhooks/sentry` → los tres `true`.
+1. `GET https://rix7.cl/api/webhooks/sentry` → los tres `true`.
 2. Provoca un error real en producción (o el botón **Send Test** del webhook):
    debe llegar el correo con asunto `[Sentry:ERROR] production · …`.
 3. Correos de prueba `warning/info`: **no** deben llegar (el receptor

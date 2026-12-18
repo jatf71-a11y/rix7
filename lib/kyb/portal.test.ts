@@ -74,6 +74,14 @@ describe('evaluatingCopy', () => {
     expect(evaluatingCopy('Pendiente_Informacion').body).toMatch(/correo/i);
   });
 
+  it('un profesional independiente no recibe copy de empresa ni de correo corporativo', () => {
+    expect(evaluatingCopy('En_Evaluacion', true).title).toBe('Estamos verificando tu registro');
+    expect(evaluatingCopy('En_Evaluacion', true).body).toMatch(/Gmail/);
+    expect(evaluatingCopy('En_Evaluacion', true).body).not.toMatch(/empresa|corporativo/i);
+    expect(evaluatingCopy('Calificado', true).title).toBe('Tu registro quedó calificado');
+    expect(evaluatingCopy('Operando', true).title).toBe('Tu cuenta está operando');
+  });
+
   it('cubre los seis estados del flujo', () => {
     const titles = [
       'Recibida',

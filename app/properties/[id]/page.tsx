@@ -11,7 +11,7 @@ import { JsonLd } from '@/components/seo/JsonLd';
 // La ficha se genera en el servidor (el HTML llega con los datos, sin un segundo
 // viaje del navegador a la API) y se cachea con revalidación corta, para reflejar
 // cambios publicados en caliente desde Supabase.
-export const revalidate = 60;
+export const revalidate = 30;
 
 /**
  * No se prerenderiza ninguna ficha: se generan bajo demanda en la primera visita

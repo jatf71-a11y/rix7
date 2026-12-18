@@ -69,6 +69,8 @@ export interface LeadInput {
   channel?: unknown;
   source?: unknown;
   message?: unknown;
+  /** Campo trampa para bots: tiene que llegar vacío. */
+  website?: unknown;
 }
 
 export interface NormalizedLead {
@@ -149,6 +151,11 @@ export function normalizeLead(input: unknown): LeadValidation {
   }
 
   const raw = input as LeadInput;
+
+  // Campo trampa: un bot que rellene este campo no deja contacto.
+  if (typeof raw.website === 'string' && raw.website.trim().length > 0) {
+    return { ok: false, error: 'Solicitud inválida.' };
+  }
 
   const name = readRequiredText(raw.name, LEAD_LIMITS.name, 'el nombre');
   if (typeof name !== 'string') return { ok: false, error: name.error };

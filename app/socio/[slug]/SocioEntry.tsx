@@ -36,7 +36,7 @@ export default async function SocioEntry({
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-6">
           <h1 className="text-base font-black text-slate-900">Este panel es de {partner.name}</h1>
           <p className="mt-2 text-sm text-amber-800">
-            Tu cuenta pertenece a otra corredora, así que acá no se muestra nada de esta
+            Tu cuenta pertenece a otro socio, así que acá no se muestra nada de esta
             empresa. Entrá a tu propio panel y vas a ver tus publicaciones.
           </p>
           <Link

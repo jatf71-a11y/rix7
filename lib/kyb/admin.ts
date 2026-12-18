@@ -71,13 +71,14 @@ export function scoreTone(score: number | null): string {
  * Existe por un caso concreto: en producción, sin `KYB_SEARCH_URL`, la
  * advertencia de reputación **no** sale de una búsqueda real, y leer «3 reseñas
  * negativas públicas» sin ese dato es creerle a una simulación. El panel tiene
- * que poder decirlo, y también marcar cuáles de las siete verificaciones solo
- * releen la solicitud en vez de comprobar algo afuera.
+ * que poder decirlo, y también marcar cuáles de las verificaciones solo releen
+ * la solicitud en vez de comprobar algo afuera.
  */
 export const KYB_EVIDENCE_LABELS: Record<KybEvidenceSource, string> = {
   declared: 'Lo declarado en la solicitud',
   sii: 'Registro del SII',
   search: 'Búsqueda real en la web',
+  dns: 'Consulta DNS del dominio del correo',
   simulated: 'Simulación local: no hay proveedor externo configurado',
 };
 
@@ -114,16 +115,34 @@ export function canReevaluate(status: KybStatus): boolean {
 }
 
 /**
- * Fecha determinista en UTC.
+ * Fecha determinista en hora de Chile (America/Santiago).
  *
- * El panel se renderiza en el servidor y se hidrata en el navegador; dos
- * implementaciones de `Intl` no coinciden en detalles y producen errores de
- * hidratación (el mismo motivo por el que `AdminShell` formatea su release así).
+ * El panel se renderiza en el servidor y se hidrata en el navegador; por eso se
+ * pide el huso explícito y se arma con `formatToParts`, sin depender del huso
+ * del equipo ni de cómo cada `Intl` ordena las partes. Antes se mostraba en UTC:
+ * el equipo veía «17:02 UTC» cuando en Chile eran las 14:02.
  */
+const CHILE_TIME_ZONE = 'America/Santiago';
+
 export function formatKybDateTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '—';
-  return `${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: CHILE_TIME_ZONE,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(date);
+    const pick = (type: Intl.DateTimeFormatPartTypes) =>
+      parts.find((part) => part.type === type)?.value ?? '';
+    return `${pick('year')}-${pick('month')}-${pick('day')} ${pick('hour')}:${pick('minute')}`;
+  } catch {
+    return `${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+  }
 }
 
 /** Cobertura declarada, en una línea para la ficha del panel. */

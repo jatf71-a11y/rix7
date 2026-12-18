@@ -21,9 +21,18 @@
  * la solicitud.
  *
  * Las respuestas a una ronda anterior no se descartan: una explicación válida
- * sube una verificación un escalón (fallo → advertencia, advertencia → pasa),
- * salvo en las fiscales, que se vuelven a consultar al registro y no se arreglan
- * con texto.
+ * sube una verificación un escalón (fallo → advertencia, advertencia → pasa) y
+ * cierra la pregunta. En las fiscales y en el informe de deudas el texto no
+ * cambia el hecho, pero sí deja constancia y cierra la pregunta: la verificación
+ * queda en fallo para revisión del equipo en vez de repreguntarse en un bucle.
+ *
+ * El **correo de la empresa** (`companyEmail`), cuando se informa, es el que se
+ * evalúa en las verificaciones de correo y en la coincidencia con el sitio. El
+ * de contacto puede ser personal y no debe tapar el dominio corporativo.
+ *
+ * El dominio del correo se consulta en el **DNS** (MX, o A como respaldo) para
+ * saber si puede recibir mensajes: tener un dominio propio no sirve si no
+ * recibe correo.
  *
  * Una pregunta solo se manda si se puede contestar. La de reputación **cita** las
  * reseñas concretas (el motivo y el fragmento de la página); si la fuente no trae
@@ -56,6 +65,10 @@ import {
   type NormalizedKybApplication,
 } from './application';
 import {
+  defaultMailDomainAdapter,
+  type MailDomainAdapter,
+} from './adapters/mail';
+import {
   defaultReputationAdapter,
   type ReputationAdapter,
   type ReputationSignals,
@@ -75,6 +88,8 @@ import {
 export interface KybEngineDeps {
   tax: TaxAdapter;
   reputation: ReputationAdapter;
+  /** Verificación DNS del dominio del correo (MX/A). */
+  mail?: MailDomainAdapter;
   /**
    * Informe de deudas de la CMF ya leído, cuando la ronda lo trajo.
    *
@@ -128,13 +143,14 @@ const MAX_CITED_REVIEWS = 3;
  * que el puntaje se normaliza sobre los pesos presentes (`scoreOf`).
  */
 const WEIGHTS = {
-  taxRut: 14,
-  taxRegistry: 18,
-  reputation: 14,
-  domainWeb: 11,
-  emailCorporate: 7,
-  emailDomainMatch: 7,
-  companySize: 9,
+  taxRut: 12,
+  taxRegistry: 16,
+  reputation: 13,
+  domainWeb: 9,
+  emailCorporate: 8,
+  emailDomainMatch: 9,
+  emailMx: 5,
+  companySize: 8,
   debtReportRut: 8,
   debtReport: 12,
 } as const;
@@ -196,19 +212,30 @@ function isFreeHosting(domain: string | null): boolean {
 function applyClarification(check: KybCheck, clarification: string | undefined): KybCheck {
   if (!clarification) return check;
   if (check.status === 'pass') return check;
-  // Lo fiscal y el informe de deudas no se arreglan con texto: el RUT del
-  // titular y los montos son hechos del documento, no una explicación.
-  if (check.id.startsWith('tax_') || check.id.startsWith('debt_')) return check;
   if (clarification.trim().length < MIN_CLARIFICATION_LENGTH) return check;
 
-  const upgraded: KybCheck['status'] = check.status === 'fail' ? 'warn' : 'pass';
   const answered = clarification.trim().slice(0, 240);
-  return {
+  const withAnswer: KybCheck = {
     ...check,
-    status: upgraded,
     detail: `${check.detail} La empresa respondió: «${answered}»`,
     facts: [...(check.facts ?? []), { label: 'Respuesta de la empresa', value: answered }],
-    ...(upgraded === 'pass' ? { question: undefined } : {}),
+  };
+
+  // Lo fiscal y el informe de deudas no se arreglan con texto: el RUT del
+  // titular y los montos son hechos del documento, no una explicación. Pero la
+  // respuesta sí cierra la pregunta: la verificación queda igual —en fallo para
+  // revisión del equipo— y no se le vuelve a pedir lo mismo a la empresa.
+  if (check.id.startsWith('tax_') || check.id.startsWith('debt_')) {
+    return { ...withAnswer, question: undefined };
+  }
+
+  const upgraded: KybCheck['status'] = check.status === 'fail' ? 'warn' : 'pass';
+  return {
+    ...withAnswer,
+    status: upgraded,
+    // La pregunta ya se contestó: si quedara viva, la ronda siguiente la
+    // volvería a mandar y el trámite quedaría en un bucle.
+    question: undefined,
   };
 }
 
@@ -254,12 +281,16 @@ export async function evaluateKyb(
 ): Promise<KybEvaluation> {
   const tax = deps?.tax ?? defaultTaxAdapter();
   const reputation = deps?.reputation ?? defaultReputationAdapter();
+  const mail = deps?.mail ?? defaultMailDomainAdapter();
 
   const checks: KybCheck[] = [];
   const reasons: string[] = [];
 
   const normalizedSite = application.website ? normalizeDomain(application.website) : null;
-  const mailDomain = emailDomain(application.email);
+  // El correo de la empresa, cuando se informó, es el que se evalúa: el de
+  // contacto puede ser personal y no debe tapar el dominio corporativo.
+  const evaluatedEmail = application.companyEmail ?? application.email;
+  const mailDomain = emailDomain(evaluatedEmail);
 
   // Un profesional independiente es una persona: trabaja con su nombre, su
   // teléfono y, muchas veces, con un correo personal y sin sitio propio. No se
@@ -271,7 +302,8 @@ export async function evaluateKyb(
   // personal». No es un dato que falta —no hay que pedir lo que ya se contestó—
   // sino el perfil de un socio más básico: advierte, baja el puntaje y no bloquea.
   const declaredNoSite = application.hasWebsite === false;
-  const declaredPersonalEmail = application.hasCompanyEmail === false;
+  const declaredPersonalEmail =
+    application.hasCompanyEmail === false && !application.companyEmail;
 
   // ── 1. RUT: formato y dígito verificador ────────────────────────────────
   // Ya se validó al normalizar la solicitud, pero el motor no confía en su
@@ -312,9 +344,15 @@ export async function evaluateKyb(
 
     const problems: string[] = [];
     if (!taxResult.exists) problems.push('el RUT no figura en el registro');
-    if (taxResult.exists && !taxResult.active) problems.push('la empresa no está activa');
+    if (taxResult.exists && !taxResult.active) {
+      problems.push(isProfessional ? 'el registro no está activo' : 'la empresa no está activa');
+    }
     if (taxResult.exists && !taxResult.nameMatches) {
-      problems.push('la razón social no coincide con la registrada');
+      problems.push(
+        isProfessional
+          ? 'el nombre no coincide con el registrado'
+          : 'la razón social no coincide con la registrada'
+      );
     }
 
     const ok = problems.length === 0;
@@ -342,7 +380,9 @@ export async function evaluateKyb(
       ],
       question: ok
         ? undefined
-        : `No pudimos validar el registro de ${application.legalName} con el RUT ${application.rut}. ¿Confirmas la razón social exacta, el RUT y el giro con el que está inscrita?`,
+        : isProfessional
+          ? `No pudimos validar el registro de ${application.legalName} con el RUT ${application.rut}. ¿Confirmas tu nombre completo, el RUT y la actividad con la que estás inscrito?`
+          : `No pudimos validar el registro de ${application.legalName} con el RUT ${application.rut}. ¿Confirmas la razón social exacta, el RUT y el giro con el que está inscrita?`,
     });
   } catch (error) {
     const detail = error instanceof Error ? error.message : 'error inesperado';
@@ -358,8 +398,9 @@ export async function evaluateKyb(
         { label: 'Registro consultado', value: tax.source === 'sii' ? 'SII' : 'simulación local' },
         { label: 'Resultado', value: 'no respondió' },
       ],
-      question:
-        'No pudimos consultar el registro comercial en este momento. ¿Nos confirmas la razón social, el RUT y el giro inscrito para reintentar la verificación?',
+      question: isProfessional
+        ? 'No pudimos consultar el registro en este momento. ¿Nos confirmas tu nombre completo, el RUT y la actividad inscrita para reintentar la verificación?'
+        : 'No pudimos consultar el registro comercial en este momento. ¿Nos confirmas la razón social, el RUT y el giro inscrito para reintentar la verificación?',
     });
     reasons.push('La verificación fiscal no concluyó; se pidió confirmación.');
   }
@@ -527,14 +568,18 @@ export async function evaluateKyb(
       id: 'domain_web',
       label: 'Sitio web',
       status: 'warn',
-      detail: `El sitio usa un alojamiento gratuito (${normalizedSite}).`,
+      detail: isProfessional
+        ? `Tu sitio usa un alojamiento gratuito (${normalizedSite}).`
+        : `El sitio usa un alojamiento gratuito (${normalizedSite}).`,
       weight: WEIGHTS.domainWeb,
       evidence: { source: 'declared' },
       facts: [
         { label: 'Sitio informado', value: normalizedSite },
         { label: 'Alojamiento', value: 'gratuito: no es un dominio propio' },
       ],
-      question: `El sitio de la empresa está alojado en un servicio gratuito (${normalizedSite}). ¿Tiene un dominio propio? Si es así, indícalo.`,
+      question: isProfessional
+        ? `Tu sitio está alojado en un servicio gratuito (${normalizedSite}). ¿Tienes un dominio propio? Si es así, indícalo.`
+        : `El sitio de la empresa está alojado en un servicio gratuito (${normalizedSite}). ¿Tiene un dominio propio? Si es así, indícalo.`,
     });
   } else {
     checks.push({
@@ -569,6 +614,7 @@ export async function evaluateKyb(
           : undefined,
       evidence: { source: 'declared' },
       facts: [
+        { label: 'Correo evaluado', value: evaluatedEmail },
         { label: 'Dominio del correo', value: mailDomain ?? 'sin dominio' },
         { label: 'Tipo', value: 'proveedor personal' },
       ],
@@ -590,6 +636,7 @@ export async function evaluateKyb(
       earned: isProfessional ? Math.round(WEIGHTS.emailCorporate * 0.35) : undefined,
       evidence: { source: 'declared' },
       facts: [
+        { label: 'Correo evaluado', value: evaluatedEmail },
         { label: 'Dominio del correo', value: mailDomain ?? 'sin dominio' },
         { label: 'Tipo', value: 'propio' },
         { label: 'Declaración', value: 'correo personal' },
@@ -604,6 +651,7 @@ export async function evaluateKyb(
       weight: WEIGHTS.emailCorporate,
       evidence: { source: 'declared' },
       facts: [
+        { label: 'Correo evaluado', value: evaluatedEmail },
         { label: 'Dominio del correo', value: mailDomain ?? 'sin dominio' },
         { label: 'Tipo', value: 'propio' },
       ],
@@ -680,6 +728,61 @@ export async function evaluateKyb(
     });
   }
 
+  // ── 6b. El dominio del correo recibe correo (MX/DNS) ────────────────────
+  // Tener un dominio propio no sirve si no recibe correo: se consultan los
+  // registros MX (o un registro A como respaldo del SMTP) del dominio evaluado.
+  // En producción es DNS real; en desarrollo y pruebas, simulación determinista.
+  if (mailDomain) {
+    try {
+      const deliverability = await mail.check(mailDomain);
+      const ok = deliverability.hasMx || deliverability.hasA;
+      checks.push({
+        id: 'email_mx',
+        label: 'Dominio del correo (MX)',
+        status: ok ? 'pass' : 'fail',
+        detail: ok
+          ? `El dominio del correo (${mailDomain}) tiene ${
+              deliverability.hasMx ? 'registros MX' : 'un registro A'
+            }: puede recibir correo.`
+          : `El dominio del correo (${mailDomain}) no tiene registros MX ni A: no puede recibir correo.`,
+        weight: WEIGHTS.emailMx,
+        evidence: { source: deliverability.source === 'dns' ? 'dns' : 'simulated' },
+        facts: [
+          { label: 'Dominio revisado', value: mailDomain },
+          {
+            label: 'Registros MX',
+            value: deliverability.hasMx
+              ? deliverability.records.join(' · ') || 'sí'
+              : 'no',
+          },
+          { label: 'Registro A (respaldo)', value: deliverability.hasA ? 'sí' : 'no' },
+        ],
+        question: ok
+          ? undefined
+          : isProfessional
+            ? `El dominio del correo (${mailDomain}) no tiene registros de correo (MX). ¿Cuál es tu correo vigente?`
+            : `El dominio del correo (${mailDomain}) no tiene registros de correo (MX). ¿Cuál es el correo corporativo vigente de la empresa?`,
+      });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : 'error inesperado';
+      checks.push({
+        id: 'email_mx',
+        label: 'Dominio del correo (MX)',
+        status: 'warn',
+        detail: `No se pudo verificar el dominio del correo (${mailDomain}): ${detail}`,
+        weight: WEIGHTS.emailMx,
+        evidence: { source: 'dns' },
+        facts: [
+          { label: 'Dominio revisado', value: mailDomain },
+          { label: 'Resultado', value: 'la consulta DNS no respondió' },
+        ],
+        question: isProfessional
+          ? 'No pudimos comprobar que el dominio del correo reciba mensajes. ¿Nos confirmas tu correo vigente?'
+          : 'No pudimos comprobar que el dominio del correo reciba mensajes. ¿Nos confirmas el correo corporativo vigente?',
+      });
+    }
+  }
+
   // ── 7. Tamaño de la empresa (dotación del registro) ─────────────────────
   // El tramo se calcula por número de trabajadores: es lo que el registro
   // publica y no depende de que la empresa declare su nivel de facturación. Las
@@ -691,6 +794,9 @@ export async function evaluateKyb(
     { label: 'Facturación aproximada', value: revenue },
   ];
 
+  // Un profesional independiente es una persona: no tiene dotación que pedir.
+  // La verificación se omite y el puntaje se normaliza sobre las presentes.
+  if (!isProfessional) {
   if (!registry) {
     checks.push({
       id: 'company_size',
@@ -763,6 +869,7 @@ export async function evaluateKyb(
       // La empresa puede corregir la dotación si el registro está atrasado; por
       // eso la clave no empieza con `tax_`, que es lo que la vuelve intocable.
     });
+  }
   }
 
   // ── 8. Informe de deudas de la CMF ──────────────────────────────────────

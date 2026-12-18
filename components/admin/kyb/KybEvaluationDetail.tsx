@@ -446,7 +446,9 @@ export default function KybEvaluationDetail({
               ? 'Corredora'
               : application.registrationKind === 'inmobiliaria'
                 ? 'Inmobiliaria'
-                : 'Alta directa'}
+                : application.registrationKind === 'agente'
+                  ? 'Profesional'
+                  : 'Alta directa'}
             {application.contactRole ? ` · ${application.contactRole}` : ''}
           </dd>
         </div>

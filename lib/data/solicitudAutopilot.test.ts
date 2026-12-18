@@ -179,6 +179,53 @@ describe('autopilotSolicitud', () => {
     expect(result.alta?.id).toBeTruthy();
   });
 
+  it('un profesional con Gmail se acepta y recibe sus correos como profesional', async () => {
+    // El mock general devuelve siempre la ficha de corredora; acá se refleja la
+    // ficha del profesional para poder revisar sus correos.
+    const agente = base(
+      { id: 'sol-agente-1', kind: 'agente', name: 'Ana Pérez', company: null, email: 'ana@gmail.com' },
+      {
+        website: null,
+        hasWebsite: false,
+        hasCompanyEmail: false,
+        [REVIEW_KEYS.answers]: [{ id: 'debt_report', answer: 'informe-1' }],
+      }
+    );
+    updateSolicitudReview.mockImplementation(async (id: string, patch: Record<string, unknown>) => {
+      const payload: Solicitud['payload'] = { ...agente.payload };
+      if (patch.evaluation) payload[REVIEW_KEYS.evaluation] = patch.evaluation;
+      return {
+        ok: true,
+        found: true,
+        persisted: true,
+        solicitud: {
+          ...agente,
+          id,
+          status: (patch.status as Solicitud['status']) ?? agente.status,
+          payload,
+        },
+      };
+    });
+
+    const result = await autopilotSolicitud(agente);
+
+    expect(result.ok).toBe(true);
+    expect(result.status).toBe('Aceptada');
+    expect(sendEmail).toHaveBeenCalledTimes(3);
+    const [evaluating, accepted, qualified] = sendEmail.mock.calls.map(([sent]) => sent);
+    // La evaluación le dice que Gmail es válido y no le pide dominio propio.
+    expect(evaluating.text).toMatch(/Gmail es válido/i);
+    expect(evaluating.text).toMatch(/no necesitas dominio propio/i);
+    expect(evaluating.text).not.toContain('tamaño de la empresa');
+    // La aprobación y la calificación usan el mismo lenguaje de profesional.
+    expect(accepted.subject).toBe('Hemos recibido tu solicitud');
+    expect(qualified.subject).toMatch(/Tu registro quedó calificado/);
+    expect(qualified.text).toContain('Perfil de socio: Profesional');
+    expect(qualified.html).toContain('Alta profesional');
+    expect(qualified.html).not.toContain('Alta de empresas');
+    expect(qualified.text).toMatch(/Sugerido para tu perfil: Básico/);
+  });
+
   it('pide información con las preguntas y un enlace nuevo', async () => {
     const result = await autopilotSolicitud(base());
 

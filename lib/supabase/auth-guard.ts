@@ -55,8 +55,9 @@ export async function requireAdmin(
   options: { allowPendingMfa?: boolean } = {}
 ): Promise<GuardResult> {
   const configured = isSupabaseConfigured();
-  const devBypass =
-    process.env.NEXT_PUBLIC_SHOW_ADMIN_ENV === '1' || process.env.NODE_ENV !== 'production';
+  // El bypass solo existe fuera de producción: en producción no se acepta ninguna
+  // bandera de entorno para saltarse la sesión ni el rol.
+  const devBypass = process.env.NODE_ENV !== 'production';
 
   let authenticated = false;
   let role: AccountRole = 'visitor';
@@ -155,8 +156,9 @@ export async function requireMember(
   options: { allowPendingMfa?: boolean } = {}
 ): Promise<MemberGuardResult> {
   const configured = isSupabaseConfigured();
-  const devBypass =
-    process.env.NEXT_PUBLIC_SHOW_ADMIN_ENV === '1' || process.env.NODE_ENV !== 'production';
+  // El bypass solo existe fuera de producción: en producción no se acepta ninguna
+  // bandera de entorno para saltarse la sesión, el rol ni la vinculación.
+  const devBypass = process.env.NODE_ENV !== 'production';
 
   let authenticated = false;
   let role: AccountRole = 'visitor';
@@ -221,7 +223,7 @@ export async function requireMember(
         {
           success: false,
           error:
-            'Tu cuenta no está vinculada a una corredora. Pide al equipo que la vincule desde el panel de administración.',
+            'Tu cuenta no está vinculada a un socio. Pide al equipo que la vincule desde el panel de administración.',
         },
         { status: 403 }
       ),

@@ -120,7 +120,7 @@ export function buildCcaChangeEmail({
     `- %CCA aplicado: ${formatUf(ccaPct)}%`,
     `- Monto mensual por CCA: ${amount}`,
     '',
-    'La fórmula es: $CCA = CCA × valor de la UF ÷ 1.000.000 × %CCA.',
+    'La fórmula es: $CCA = CCA × valor de la UF ÷ 1.000.000 × %CCA ÷ 100.',
     'No se cobra por publicación: se cobra el CCA, y se factura junto a la mensualidad',
     'de tu plan. No hay ningún cobro en este correo.',
     '',
@@ -182,7 +182,7 @@ export function buildCcaChangeEmail({
           </tr>
         </table>
         <p style="margin:18px 0 0;color:#475569;font-size:13px;line-height:1.65">
-          La fórmula es <strong>$CCA = CCA × valor de la UF ÷ 1.000.000 × %CCA</strong>.
+          La fórmula es <strong>$CCA = CCA × valor de la UF ÷ 1.000.000 × %CCA ÷ 100</strong>.
           No se cobra por publicación: se cobra el CCA, y se factura junto a la mensualidad de tu plan.
           Este correo no genera ningún cobro.
         </p>

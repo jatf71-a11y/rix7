@@ -4,6 +4,7 @@ import type { NormalizedKybApplication } from './application';
 import type { ReputationAdapter, ReputationSignals } from './adapters/reputation';
 import { simulatedTaxRecord } from './adapters/tax';
 import type { TaxAdapter, TaxVerification } from './adapters/tax';
+import type { MailDomainAdapter, MailDomainVerification } from './adapters/mail';
 
 const empresa: NormalizedKybApplication = {
   legalName: 'Catedral Propiedades SpA',
@@ -35,6 +36,22 @@ function taxAdapter(overrides: Partial<TaxVerification> = {}): TaxAdapter {
         revenueClp: 612_000_000,
         revenueYear: 2025,
         nameMatches: true,
+        ...overrides,
+      };
+    },
+  };
+}
+
+function mailAdapter(overrides: Partial<MailDomainVerification> = {}): MailDomainAdapter {
+  return {
+    source: 'dns',
+    async check(domain) {
+      return {
+        source: 'dns',
+        domain,
+        hasMx: true,
+        hasA: false,
+        records: ['mx.catedralpropiedades.cl'],
         ...overrides,
       };
     },
@@ -75,7 +92,7 @@ function searchReputation(overrides: Partial<ReputationSignals> = {}): Reputatio
 }
 
 describe('evaluateKyb', () => {
-  it('acepta con las siete verificaciones limpias y puntaje 100', async () => {
+  it('acepta con las ocho verificaciones limpias y puntaje 100', async () => {
     const evaluation = await evaluateKyb(empresa, {}, {
       tax: taxAdapter(),
       reputation: reputationAdapter(),
@@ -83,8 +100,124 @@ describe('evaluateKyb', () => {
 
     expect(evaluation.decision).toBe('Aceptada');
     expect(evaluation.score).toBe(100);
-    expect(evaluation.checks).toHaveLength(7);
+    expect(evaluation.checks).toHaveLength(8);
     expect(evaluation.questions).toEqual([]);
+  });
+
+  it('evalúa el correo de la empresa cuando el de contacto es personal', async () => {
+    const evaluation = await evaluateKyb(
+      {
+        ...empresa,
+        email: 'ana.torres@gmail.com',
+        companyEmail: 'contacto@catedralpropiedades.cl',
+        hasCompanyEmail: false,
+      },
+      {},
+      { tax: taxAdapter(), reputation: reputationAdapter() }
+    );
+
+    const byId = (id: string) => evaluation.checks.find((check) => check.id === id);
+    expect(byId('email_corporate')?.status).toBe('pass');
+    expect(byId('email_corporate')?.facts).toContainEqual({
+      label: 'Correo evaluado',
+      value: 'contacto@catedralpropiedades.cl',
+    });
+    expect(byId('email_domain_match')?.status).toBe('pass');
+    expect(byId('email_mx')?.facts).toContainEqual({
+      label: 'Dominio revisado',
+      value: 'catedralpropiedades.cl',
+    });
+    expect(evaluation.decision).toBe('Aceptada');
+    expect(evaluation.score).toBe(100);
+  });
+
+  it('un dominio de correo sin MX ni A falla y pregunta por el correo vigente', async () => {
+    const deps = {
+      tax: taxAdapter(),
+      reputation: reputationAdapter(),
+      mail: mailAdapter({ hasMx: false, hasA: false, records: [] }),
+    };
+
+    const first = await evaluateKyb(empresa, {}, deps);
+    const check = first.checks.find((candidate) => candidate.id === 'email_mx');
+    expect(check?.status).toBe('fail');
+    expect(check?.detail).toMatch(/no puede recibir correo/i);
+    expect(check?.question).toMatch(/correo corporativo vigente/i);
+    expect(first.questions.map((question) => question.id)).toContain('email_mx');
+    expect(first.decision).toBe('Pendiente_Informacion');
+
+    const second = await evaluateKyb(
+      empresa,
+      { email_mx: 'El correo vigente es contacto@catedralpropiedades.cl y el dominio está activo.' },
+      deps
+    );
+    const resolved = second.checks.find((candidate) => candidate.id === 'email_mx');
+    // La explicación no inventa un MX: sube a advertencia y cierra la pregunta
+    // para que no se repregunte en cada ronda.
+    expect(resolved?.status).toBe('warn');
+    expect(resolved?.question).toBeUndefined();
+    expect(second.questions.map((question) => question.id)).not.toContain('email_mx');
+  });
+
+  it('la verificación MX declara su fuente DNS y los registros encontrados', async () => {
+    const evaluation = await evaluateKyb(empresa, {}, {
+      tax: taxAdapter(),
+      reputation: reputationAdapter(),
+      mail: mailAdapter(),
+    });
+
+    const check = evaluation.checks.find((candidate) => candidate.id === 'email_mx');
+    expect(check?.status).toBe('pass');
+    expect(check?.evidence).toEqual({ source: 'dns' });
+    expect(check?.facts).toContainEqual({
+      label: 'Registros MX',
+      value: 'mx.catedralpropiedades.cl',
+    });
+  });
+
+  it('un fallo de correo y sitio, al aclararlo, baja a advertencia y no vuelve a preguntar', async () => {
+    const mismatch: NormalizedKybApplication = {
+      ...empresa,
+      email: 'ana@otrodominio.cl',
+    };
+    const deps = { tax: taxAdapter(), reputation: reputationAdapter() };
+
+    const first = await evaluateKyb(mismatch, {}, deps);
+    const check = first.checks.find((candidate) => candidate.id === 'email_domain_match');
+    expect(check?.status).toBe('fail');
+    expect(check?.question).toBeTruthy();
+
+    const second = await evaluateKyb(
+      mismatch,
+      { email_domain_match: 'Usamos un dominio distinto por temas de marca y el correo oficial es ana@otrodominio.cl.' },
+      deps
+    );
+    const resolved = second.checks.find((candidate) => candidate.id === 'email_domain_match');
+    expect(resolved?.status).toBe('warn');
+    expect(resolved?.question).toBeUndefined();
+    expect(second.questions.map((question) => question.id)).not.toContain('email_domain_match');
+  });
+
+  it('un profesional con Gmail y sin sitio se acepta sin pedirle dotación ni más datos', async () => {
+    const evaluation = await evaluateKyb(
+      {
+        ...empresa,
+        registrationKind: 'agente',
+        website: null,
+        domain: null,
+        email: 'ana.torres@gmail.com',
+        hasWebsite: false,
+        hasCompanyEmail: false,
+      },
+      {},
+      { tax: taxAdapter({ workers: null }), reputation: reputationAdapter(), mail: mailAdapter() }
+    );
+
+    expect(evaluation.decision).toBe('Aceptada');
+    expect(evaluation.questions).toEqual([]);
+    expect(evaluation.checks.find((check) => check.id === 'company_size')).toBeUndefined();
+    expect(evaluation.checks.find((check) => check.id === 'email_corporate')?.status).toBe('warn');
+    expect(evaluation.checks.find((check) => check.id === 'email_mx')?.status).toBe('pass');
   });
 
   it('un profesional que declara su ausencia puntúa más bajo que uno que no responde', async () => {
@@ -159,7 +292,7 @@ describe('evaluateKyb', () => {
       }
     );
 
-    expect(evaluation.checks).toHaveLength(9);
+    expect(evaluation.checks).toHaveLength(10);
     expect(evaluation.checks.reduce((sum, check) => sum + check.weight, 0)).toBe(100);
     expect(evaluation.checks.find((check) => check.id === 'debt_report_rut')?.status).toBe('pass');
     expect(evaluation.checks.find((check) => check.id === 'debt_report')?.status).toBe('pass');
@@ -548,9 +681,11 @@ describe('evaluateKyb', () => {
       expect(byId(id)?.question, id).toBeUndefined();
     }
     // Aceptado, pero por debajo del 100: la falta de presencia institucional pesa.
+    // No se le pide dotación (es persona natural), así que ese peso no entra.
+    expect(evaluation.checks.find((check) => check.id === 'company_size')).toBeUndefined();
     expect(evaluation.questions).toEqual([]);
     expect(evaluation.decision).toBe('Aceptada');
-    expect(evaluation.score).toBe(84);
+    expect(evaluation.score).toBe(82);
   });
 
   it('una corredora sin sitio ni correo propio sí sigue pidiendo información', async () => {
@@ -690,7 +825,16 @@ describe('evaluateKyb', () => {
       }
     );
 
-    expect(evaluation.checks.find((check) => check.id === 'tax_registry')?.status).toBe('fail');
+    const check = evaluation.checks.find((candidate) => candidate.id === 'tax_registry');
+    expect(check?.status).toBe('fail');
+    // La respuesta queda registrada y cierra la pregunta: la verificación sigue
+    // en fallo para revisión del equipo, pero no se repregunta en bucle.
+    expect(check?.question).toBeUndefined();
+    expect(check?.facts).toContainEqual({
+      label: 'Respuesta de la empresa',
+      value: 'Confirmo el RUT y la razón social de la empresa.',
+    });
+    expect(evaluation.questions.map((question) => question.id)).not.toContain('tax_registry');
     expect(evaluation.decision).toBe('Pendiente_Informacion');
   });
 

@@ -123,6 +123,21 @@ describe('correos del registro profesional', () => {
     expect(prose).not.toMatch(/aceptad/i);
   });
 
+  it('la evaluación de un profesional aclara que Gmail es válido y no pide dominio', () => {
+    const evaluating = buildSolicitudEvaluatingEmail({
+      name: 'Ana Pérez',
+      offerLabel: 'tu registro de profesional independiente',
+      siteUrl: SITE,
+      professional: true,
+    });
+
+    expect(evaluating.text).toContain('Gmail');
+    expect(evaluating.text).toMatch(/no necesitas dominio propio/i);
+    expect(evaluating.text).not.toContain('tamaño de la empresa');
+    expect(evaluating.html).toMatch(/dominio propio/i);
+    expect(evaluating.html).not.toContain('Con los datos que conseguimos por nuestra cuenta');
+  });
+
   it('el pedido de información sigue llevando sus preguntas y su enlace', () => {
     const pending = buildSolicitudPendingEmail({
       name: 'María Soto',

@@ -666,7 +666,7 @@ export const kybApplicationPostSchema = z.object({
   coverage: z.enum(['nacional', 'regional']).optional(),
   regions: z.array(z.string().trim().min(1).max(80)).max(16).optional(),
   message: z.string().trim().max(1200).optional(),
-  registrationKind: z.enum(['corredora', 'inmobiliaria']).optional(),
+  registrationKind: z.enum(['corredora', 'inmobiliaria', 'agente']).optional(),
   contactRole: z.string().trim().max(80).optional(),
   // Declaraciones del registro: «no tengo sitio web» y «mi correo es personal».
   // Distinguen una respuesta de un dato que falta, y el motor las usa para no

@@ -72,7 +72,7 @@ export function PropertyDetailClient({ property, partner }: PropertyDetailClient
   // ═══ Favoritos: en la cuenta, no en este navegador ═══
   // El estado y la persistencia los maneja `FavoritesProvider`, para que la
   // misma marca se vea en el celular y en el computador.
-  const { isFavorite, toggle: toggleFavorite, source, isLoading: favoritesLoading } = useFavorites();
+  const { ids: favoriteIds, isFavorite, toggle: toggleFavorite, source, isLoading: favoritesLoading } = useFavorites();
   const isFavorited = isFavorite(property.id);
   // Entrar es lo que hace que un favorito siga a la persona: se ofrece justo
   // cuando acaba de guardar uno, que es cuando le importa.
@@ -226,7 +226,7 @@ export function PropertyDetailClient({ property, partner }: PropertyDetailClient
             {/* Sin sesión el favorito queda en este navegador: se dice, y se
                 ofrece el paso que lo hace viajar (en pantallas grandes, para no
                 apretar la barra en móvil). */}
-            {source === 'device' && isFavorited && (
+            {source === 'device' && (isFavorited || favoriteIds.length > 0) && (
               <button
                 type="button"
                 onClick={() =>
@@ -236,7 +236,7 @@ export function PropertyDetailClient({ property, partner }: PropertyDetailClient
                 }
                 className="hidden lg:inline-flex items-center gap-1 text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-1 rounded-md hover:bg-amber-100 transition-colors"
               >
-                Solo en este navegador · Entra para guardarlo en tu cuenta
+Solo en este navegador · Entra para que te siga en todos tus dispositivos
               </button>
             )}
           </div>

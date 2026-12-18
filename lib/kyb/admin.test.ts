@@ -82,8 +82,9 @@ describe('re-evaluación', () => {
 });
 
 describe('fecha del panel', () => {
-  it('se muestra en UTC para no depender del navegador', () => {
-    expect(formatKybDateTime('2026-10-23T18:05:42.000Z')).toBe('2026-10-23 18:05 UTC');
+  it('se muestra en hora de Chile para no depender del navegador', () => {
+    // Octubre en Chile está en horario de verano (UTC-3): 18:05 UTC son 15:05.
+    expect(formatKybDateTime('2026-10-23T18:05:42.000Z')).toBe('2026-10-23 15:05');
   });
 
   it('una fecha inválida no rompe la ficha', () => {

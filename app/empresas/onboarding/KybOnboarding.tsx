@@ -99,7 +99,7 @@ function PanelAccess({ plan, title }: { plan: string | null; title: string }) {
       </div>
 
       <p className="mt-4 text-[11px] leading-relaxed text-slate-400">
-        Entra con el correo corporativo de la empresa. Si pediste un enlace de acceso, vale un
+        Entra con el correo con el que te registraste. Si pediste un enlace de acceso, vale un
         solo uso.
       </p>
     </div>
@@ -111,6 +111,7 @@ export default function KybOnboarding() {
   const token = (searchParams.get('token') ?? '').trim();
 
   const [screen, setScreen] = useState<Screen>({ kind: 'loading' });
+  const [isProfessional, setIsProfessional] = useState(false);
   const requestRef = useRef<AbortController | null>(null);
 
   const load = useCallback(async (value: string) => {
@@ -150,6 +151,7 @@ export default function KybOnboarding() {
         return;
       }
 
+      setIsProfessional(body.data.isProfessional === true);
       setScreen({ kind: 'ready', view: body.data });
     } catch {
       if (controller.signal.aborted) return;
@@ -166,6 +168,7 @@ export default function KybOnboarding() {
   }, [load, token]);
 
   const view = screen.kind === 'ready' ? screen.view : null;
+  const professional = view?.isProfessional ?? isProfessional;
   const stage = view ? portalStage(view) : null;
   // Después de responder o activar el token cambia y ya no hay `view`: la barra
   // sigue mostrando el paso al que se acaba de llegar, no se apaga.
@@ -176,7 +179,7 @@ export default function KybOnboarding() {
         ? 'Calificado'
         : 'En_Evaluacion'
       : screen.kind === 'activated'
-        ? 'Alta'
+        ? 'Operando'
         : null);
 
   let content: React.ReactNode;
@@ -238,10 +241,12 @@ export default function KybOnboarding() {
           <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
             <ShieldCheck className="h-5 w-5" aria-hidden="true" />
           </span>
-          <h2 className="text-lg font-black text-slate-900">Tu empresa quedó aceptada</h2>
+          <h2 className="text-lg font-black text-slate-900">
+            {professional ? 'Tu registro quedó aceptado' : 'Tu empresa quedó aceptada'}
+          </h2>
         </div>
         <p className="mt-4 text-sm leading-relaxed text-slate-600">
-          Te enviamos al correo de la empresa el enlace para elegir el plan y habilitar el panel
+          Te enviamos al correo de contacto el enlace para elegir el plan y habilitar el panel
           de publicaciones. Vale 7 días.
         </p>
         <p className="mt-3 text-[11px] leading-relaxed text-slate-400">
@@ -268,8 +273,8 @@ export default function KybOnboarding() {
         <PanelAccess plan={screen.plan} title="Tu panel está habilitado" />
         <p className="mt-4 text-sm leading-relaxed text-slate-600">
           {screen.emailed
-            ? 'Te enviamos un enlace de acceso de un solo uso al correo de la empresa.'
-            : 'El correo de acceso no salió en este intento: entra al panel con el correo corporativo de la empresa.'}
+            ? 'Te enviamos un enlace de acceso de un solo uso al correo de contacto.'
+            : 'El correo de acceso no salió en este intento: entra al panel con el correo con el que te registraste.'}
         </p>
       </div>
     );
@@ -302,7 +307,7 @@ export default function KybOnboarding() {
   } else if (view && stage === 'active') {
     content = <PanelAccess plan={view.plan} title="Tu panel está habilitado" />;
   } else if (view) {
-    const copy = evaluatingCopy(view.status);
+    const copy = evaluatingCopy(view.status, professional);
     content = (
       <div>
         <div className="flex items-center gap-3">
@@ -313,7 +318,7 @@ export default function KybOnboarding() {
         </div>
         <p className="mt-4 text-sm leading-relaxed text-slate-600">{copy.body}</p>
         <p className="mt-4 text-[11px] leading-relaxed text-slate-400">
-          Puedes cerrar esta página: el aviso llega al correo de la empresa.
+          Puedes cerrar esta página: el aviso llega al correo de contacto.
         </p>
       </div>
     );
@@ -335,7 +340,7 @@ export default function KybOnboarding() {
         <div className="mt-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <span className="inline-flex rounded-full bg-blue-100 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-blue-800">
-              Alta de empresas
+              {professional ? 'Alta profesional' : 'Alta de empresas'}
             </span>
             <h1 className="mt-3 text-3xl font-black tracking-tight text-slate-900 sm:text-4xl">
               Tu alta en Rix7
@@ -347,7 +352,9 @@ export default function KybOnboarding() {
                   <strong className="font-semibold text-slate-800">{view.legalName}</strong>
                 </>
               ) : (
-                'Verificación automática de empresas que quieren publicar en el portal.'
+                professional
+                  ? 'Verificación automática de tu registro de profesional independiente.'
+                  : 'Verificación automática de empresas que quieren publicar en el portal.'
               )}
             </p>
           </div>
@@ -367,7 +374,7 @@ export default function KybOnboarding() {
         </div>
 
         <p className="mt-6 text-center text-[11px] leading-relaxed text-slate-400">
-          Este enlace es personal e identifica el trámite de tu empresa. Si lo reenvías, otra
+          Este enlace es personal e identifica {professional ? 'tu registro' : 'el trámite de tu empresa'}. Si lo reenvías, otra
           persona puede ver el estado de la solicitud.
         </p>
       </div>

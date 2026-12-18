@@ -81,7 +81,7 @@ export default function PlanStep({ token, planSummary, ccaExample, onActivated }
       <h2 className="text-lg font-black text-slate-900">Confirma tu plan</h2>
       <p className="mt-1 text-sm leading-relaxed text-slate-600">
         Es el plan de la propuesta que aceptaste. Al confirmarlo habilitamos el acceso al panel de
-        tu empresa.
+        tu cuenta.
       </p>
 
       <div className="mt-5 rounded-2xl border border-blue-200 bg-white p-5 shadow-sm shadow-blue-500/5">
@@ -140,7 +140,7 @@ export default function PlanStep({ token, planSummary, ccaExample, onActivated }
           expresada en UF— con el <strong>%CCA</strong> que Rix7 publica en Planes.
         </p>
         <p className="mt-2 rounded-lg bg-white px-3 py-2 font-mono text-[11px] text-slate-500">
-          $CCA = CCA (UF) × valor UF ÷ 1.000.000 × %CCA
+          $CCA = CCA (UF) × valor UF ÷ 1.000.000 × %CCA ÷ 100
         </p>
         {ccaExample && (
           <p className="mt-2 text-[11px] leading-relaxed text-slate-600">
