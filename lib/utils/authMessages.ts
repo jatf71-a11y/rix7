@@ -24,6 +24,23 @@ export function describeAuthError(raw: unknown): string {
     return 'El acceso con Google todavía no está disponible. Puedes entrar con el enlace al correo.';
   }
 
+  // Límite de correos de Supabase (el proveedor integrado permite muy pocos
+  // por hora) o espera entre envíos: hay que decir que espere, no mostrar el
+  // texto en inglés.
+  if (
+    text.includes('rate limit') ||
+    text.includes('too many') ||
+    text.includes('security purposes') ||
+    text.includes('only request this after')
+  ) {
+    return 'Se alcanzó el límite de correos de acceso. Espera unos minutos y vuelve a probar.';
+  }
+
+  // Enlace vencido o ya usado (por ejemplo, si el correo lo abrió antes).
+  if (text.includes('otp_expired') || text.includes('expired') || text.includes('invalid')) {
+    return 'El enlace ya venció o se usó antes. Pide uno nuevo desde el acceso.';
+  }
+
   // Sin red o proyecto mal configurado: el navegador dice "Failed to fetch".
   if (!message || /fetch|network|load failed|connection/i.test(message)) {
     return 'No pudimos conectar con el servicio de acceso. Revisa tu conexión e intenta de nuevo.';

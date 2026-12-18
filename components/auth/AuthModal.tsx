@@ -176,11 +176,12 @@ export function AuthModal() {
           // El enlace también crea la cuenta si no existe: es lo que permite
           // tener una sola puerta de entrada.
           shouldCreateUser: true,
-          // Se vuelve a la misma página desde la que se pidió el enlace (una
-          // ficha, un listado), no al inicio.
+          // El enlace del correo apunta a /auth/confirm (ver la plantilla de
+          // Supabase): esa ruta verifica el token en el servidor y deja la
+          // sesión en cookies, así funciona en cualquier navegador o equipo.
           emailRedirectTo:
             typeof window !== 'undefined'
-              ? `${window.location.origin}${window.location.pathname}${window.location.search}`
+              ? `${window.location.origin}/auth/confirm`
               : undefined,
         },
       });
@@ -190,14 +191,8 @@ export function AuthModal() {
       setSentTo(destination);
       setCooldown(RESEND_COOLDOWN_S);
     } catch (err) {
-      const raw = err instanceof Error ? err.message : '';
-      // "Failed to fetch" es lo que ve el navegador cuando no hay red o el
-      // proyecto no responde: al usuario hay que decirle algo entendible.
-      setErrorMsg(
-        !raw || /fetch|network/i.test(raw)
-          ? 'No pudimos conectar con el servicio de acceso. Revisa tu conexión e intenta de nuevo.'
-          : raw
-      );
+      // Traduce el límite de correos, la falta de red y los errores conocidos.
+      setErrorMsg(describeAuthError(err));
     } finally {
       setLoading(false);
     }

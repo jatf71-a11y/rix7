@@ -16,6 +16,11 @@ import { createClient } from '@/lib/supabase/server';
  * usa el resto del panel—. Por eso el correo del alta apunta a esta ruta y no
  * al enlace que devuelve Supabase.
  *
+ * También acepta `?code=` (el flujo PKCE que usa Google o un enlace que pasó
+ * por Supabase): lo canjea con `exchangeCodeForSession` y la cookie testigo del
+ * navegador. El camino que usan los correos de enlace mágico es `token_hash`,
+ * que no depende del navegador donde se abrió el correo.
+ *
  * Solo acepta `magiclink` y solo destinos internos: un `next` con host o
  * esquema propios convertiría la ruta en un redirector abierto.
  */
@@ -48,20 +53,26 @@ function redirectWithError(request: NextRequest, next: string, description: stri
 export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl;
   const tokenHash = searchParams.get('token_hash');
+  const code = searchParams.get('code');
+  const flowIdParam = searchParams.get('sb_flow_id');
+  const flowId =
+    flowIdParam && /^[A-Za-z0-9_-]{1,128}$/.test(flowIdParam) ? flowIdParam : undefined;
   const type = searchParams.get('type') ?? 'magiclink';
   const next = safeNext(searchParams.get('next'));
 
-  if (!tokenHash) {
+  if (!tokenHash && !code) {
     return redirectWithError(request, next, 'El enlace no trae el token de acceso.');
   }
 
-  if (type !== 'magiclink') {
+  if (tokenHash && type !== 'magiclink') {
     return redirectWithError(request, next, 'El enlace no sirve para entrar.');
   }
 
   try {
     const supabase = createClient();
-    const { error } = await supabase.auth.verifyOtp({ type: 'magiclink', token_hash: tokenHash });
+    const { error } = tokenHash
+      ? await supabase.auth.verifyOtp({ type: 'magiclink', token_hash: tokenHash })
+      : await supabase.auth.exchangeCodeForSession(code as string, flowId ? { flowId } : undefined);
     if (error) return redirectWithError(request, next, error.message);
   } catch {
     return redirectWithError(

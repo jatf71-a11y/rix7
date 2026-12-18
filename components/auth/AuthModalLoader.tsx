@@ -34,8 +34,12 @@ export function AuthModalLoader() {
    */
   useEffect(() => {
     const search = window.location.search;
-    // `parseAuthErrorFromUrl` devuelve `null` cuando la URL no trae error.
-    const parsed = parseAuthErrorFromUrl(search);
+    const hash = window.location.hash;
+    // Supabase puede dejar el error en la consulta (`?error=…`) o en el
+    // fragmento (`#error=…`), según el flujo. Se leen los dos.
+    const parsed =
+      parseAuthErrorFromUrl(search) ||
+      (hash.length > 1 ? parseAuthErrorFromUrl(`?${hash.slice(1)}`) : null);
     if (!parsed) return;
 
     // El mensaje va al contexto (no al estado local) porque al montarse el modal
@@ -46,10 +50,11 @@ export function AuthModalLoader() {
     // Se limpia el error de la URL para que recargar no lo repita. El `code` y
     // el `state` no se tocan: son los que canjean la sesión cuando vuelve bien.
     const clean = stripAuthError(search);
+    const cleanHash = hash.length > 1 ? stripAuthError(`?${hash.slice(1)}`) : '';
     window.history.replaceState(
       null,
       '',
-      `${window.location.pathname}${clean}${window.location.hash}`
+      `${window.location.pathname}${clean}${cleanHash ? `#${cleanHash.slice(1)}` : ''}`
     );
   }, [openAuthModal]);
 
