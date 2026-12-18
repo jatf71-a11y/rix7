@@ -113,6 +113,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => () => unsubscribeRef.current?.(), []);
 
+  // Si la persona entró en otra pestaña (por ejemplo, abrió el enlace del
+  // correo en una pestaña nueva) esta pestaña tiene que enterarse al volver.
+  // Sin esto, el panel seguía mostrando el aviso de sesión hasta recargar.
+  useEffect(() => {
+    if (!isSupabaseConfigured()) return;
+
+    const refresh = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (!shouldLoadSession({ configured: true, cookieString: document.cookie })) return;
+
+      ensureClient()
+        .then((client) => {
+          attachSession(client);
+          return client.auth.getSession();
+        })
+        .then(({ data }) => {
+          setSession(data.session);
+          setUser(data.session?.user ?? null);
+          setIsLoading(false);
+        })
+        .catch(() => {});
+    };
+
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [ensureClient, attachSession]);
+
   useEffect(() => {
     // Sin proyecto real, o sin una sesión a la vista, no hay nada que consultar:
     // el SDK (~66 kB) se descarga recién cuando alguien abre el acceso o cuando

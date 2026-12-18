@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { CalendarClock, Loader2, Target } from 'lucide-react';
+import { useAuth } from '@/components/auth/AuthProvider';
 import { useSocioBase } from '../SocioShell';
 import SocioAccessNotice from '../SocioAccessNotice';
 import { formatPrice } from '@/lib/utils/formatters';
@@ -202,6 +203,7 @@ function PropuestaForm({
 
 export default function SocioOportunidadesPage() {
   const base = useSocioBase() || '/socio';
+  const { user, isLoading: authLoading } = useAuth();
   const [items, setItems] = useState<Oportunidad[]>([]);
   const [loading, setLoading] = useState(true);
   const [access, setAccess] = useState<{ status: number; message: string } | null>(null);
@@ -227,9 +229,13 @@ export default function SocioOportunidadesPage() {
     }
   }, []);
 
+  // Espera a que el proveedor de sesión termine y vuelve a pedir cuando la
+  // sesión aparece: al volver del enlace del correo, el primer pedido podía
+  // salir antes de que la cookie estuviera lista y quedar en 401.
   useEffect(() => {
+    if (authLoading) return;
     void load();
-  }, [load, reloadKey]);
+  }, [authLoading, user?.id, load, reloadKey]);
 
   function updateProposal(solicitudId: string, propuesta: Propuesta) {
     setItems((prev) =>

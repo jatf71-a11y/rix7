@@ -21,6 +21,7 @@ import { shareChannelLabel } from '@/lib/data/shareEvents';
 import { formatPrice, getStatusLabel } from '@/lib/utils/formatters';
 import ShareDialog from '@/components/socio/ShareDialog';
 import CcaCard from './CcaCard';
+import { useAuth } from '@/components/auth/AuthProvider';
 import { useSocioBase } from './SocioShell';
 import SocioAccessNotice from './SocioAccessNotice';
 
@@ -77,6 +78,7 @@ export default function SocioPanelPage() {
   // panel genérico el prefijo es `/socio` (con `base` vacío, `${base}/publicar`
   // apuntaría a la página pública de publicación).
   const base = useSocioBase() || '/socio';
+  const { user, isLoading: authLoading } = useAuth();
   const [properties, setProperties] = useState<PanelProperty[]>([]);
   const [loading, setLoading] = useState(true);
   const [access, setAccess] = useState<{ status: number; message: string } | null>(null);
@@ -112,13 +114,18 @@ export default function SocioPanelPage() {
     }
   }, []);
 
+  // Espera a que el proveedor de sesión termine y vuelve a pedir cuando la
+  // sesión aparece: al volver del enlace del correo, el primer pedido podía
+  // salir antes de que la cookie estuviera lista y quedar en 401.
   useEffect(() => {
+    if (authLoading) return;
     load();
-  }, [load, reloadKey]);
+  }, [authLoading, user?.id, load, reloadKey]);
 
   // Actividad de los enlaces: se pide aparte del stock para que un fallo en el
   // informe no deje el panel de publicaciones sin cargar (y al revés).
   useEffect(() => {
+    if (authLoading) return;
     let cancelled = false;
     setEngagementLoading(true);
 
@@ -145,7 +152,7 @@ export default function SocioPanelPage() {
     return () => {
       cancelled = true;
     };
-  }, [engagementDays, reloadKey]);
+  }, [authLoading, user?.id, engagementDays, reloadKey]);
 
   // Aviso dejado por la página de crear/editar antes de volver acá.
   useEffect(() => {
